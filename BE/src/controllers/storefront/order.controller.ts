@@ -1,7 +1,5 @@
 import { NextFunction, Request, Response } from "express";
-import { Transaction } from "sequelize";
 import { AuthRequest } from "../../middlewares/authenticate.middleware";
-import { UserRoles } from "../../enums/user-enums.enum";
 import { Cart } from "../../models/cart.model";
 import { CartProduct } from "../../models/cartProduct.model";
 import { Product } from "../../models/product.model";
@@ -12,9 +10,9 @@ import { OrderProduct } from "../../models/orderProduct.model";
 import { Address } from "../../models/address.model";
 import stripe from "../../config/stripe";
 import Stripe from "stripe";
-import { User } from "../../models/user.model";
 import { DiscountCode } from "../../models/discountCode.model";
-import { sendOrderConfirmationEmail } from "../../services/email.service";
+import { computeCartTotals, fromCents } from "../../services/cartTotals.service";
+import { fulfilOrder, transitionOrder } from "../../services/orders.service";
 
 interface WebhookRequest extends Request {
     rawBody: Buffer;
@@ -36,87 +34,12 @@ export const handleStripeWebhook = async (req: WebhookRequest, res, next: NextFu
 
     if (event.type === "payment_intent.succeeded") {
         const paymentIntent = event.data.object as Stripe.PaymentIntent;
-        const transaction = await sequelize.transaction();
-
         try {
-            const order = await Order.findOne({
-                where: { stripePaymentIntentId: paymentIntent.id },
-                transaction,
-            });
-
-            if (!order || order.status !== OrderStatuses.Pending) {
-                await transaction.rollback();
-                return res.sendStatus(200);
-            }
-
-            const orderProducts = await OrderProduct.findAll({
-                where: { orderId: order.id },
-                include: [{ model: Product, attributes: ["name"] }],
-                transaction,
-            });
-
-            // Lock each product row and validate stock before committing anything
-            for (const x of orderProducts) {
-                const product = await Product.findByPk(x.productId, {
-                    lock: Transaction.LOCK.UPDATE,
-                    transaction,
-                });
-                if (!product || product.stock < x.quantity) {
-                    try {
-                        await stripe.refunds.create({ payment_intent: paymentIntent.id });
-                    } catch (refundError) {
-                        console.error(`CRITICAL: Refund failed for payment intent ${paymentIntent.id}`, refundError);
-                    }
-                    await order.update({ status: OrderStatuses.Cancelled }, { transaction });
-                    await transaction.commit();
-                    console.warn(`Order ${order.id} cancelled and refunded — insufficient stock for payment intent ${paymentIntent.id}`);
-                    return res.sendStatus(200);
-                }
-            }
-
-            await order.update({ status: OrderStatuses.Paid }, { transaction });
-
-            for (const x of orderProducts) {
-                await Product.decrement("stock", { by: x.quantity, where: { id: x.productId }, transaction });
-                await Product.update({ isActive: false }, { where: { id: x.productId, stock: 0 }, transaction });
-            }
-
-            const userId = parseInt(paymentIntent.metadata.userId);
-            if (isNaN(userId)) {
-                console.error(`Webhook: missing userId in metadata for payment intent ${paymentIntent.id}`);
-                await transaction.rollback();
-                return res.sendStatus(200);
-            }
-
-            const userCart = await Cart.findOne({ where: { userId }, transaction });
-            if (userCart) {
-                await CartProduct.destroy({ where: { cartId: userCart.id }, transaction });
-                await userCart.update({ discountCodeId: null }, { transaction });
-            }
-
-            if (order.discountCodeId) {
-                await DiscountCode.update({ used: true, orderId: order.id }, { where: { id: order.discountCodeId }, transaction });
-            }
-
-            await transaction.commit();
-            console.log(`Order ${order.id} fulfilled for user ${userId} — payment intent ${paymentIntent.id}`);
-
-            const user = await User.findByPk(userId, { attributes: ["email"] });
-
-            if (user) {
-                const items = orderProducts.map((x: any) => ({
-                    name: x.Product?.name ?? "Unknown product",
-                    quantity: x.quantity,
-                    priceAtPurchase: x.priceAtPurchase,
-                }));
-
-                sendOrderConfirmationEmail(user.email, order.id, items, order.totalAmount, order.shippingAddress, order.discountAmount ?? undefined).catch(
-                    (err) => console.error("Failed to send order confirmation email:", err),
-                );
-            }
+            // Shared with the reconciliation job (services/orders.service.ts)
+            await fulfilOrder(paymentIntent.id, "webhook");
         } catch (error) {
+            // Still answered with 200 below (unchanged behaviour; returning 500 so Stripe retries is Step 6)
             console.error("Error during webhook fulfillment:", error);
-            await transaction.rollback();
         }
     }
 
@@ -127,12 +50,9 @@ export const handleStripeWebhook = async (req: WebhookRequest, res, next: NextFu
                 where: { stripePaymentIntentId: paymentIntent.id, status: OrderStatuses.Pending },
             });
             if (order) {
-                await order.update({ status: OrderStatuses.Cancelled });
-                if (order.discountCodeId) {
-                    await DiscountCode.update({ used: false }, { where: { id: order.discountCodeId } });
-                }
+                await transitionOrder(order.id, OrderStatuses.Cancelled, { type: "system" }, { reason: event.type });
+                console.log(`Order ${order.id} cancelled due to ${event.type} — payment intent ${paymentIntent.id}`);
             }
-            console.log(`Order cancelled due to ${event.type} — payment intent ${paymentIntent.id}`);
         } catch (error) {
             console.error(`Failed to cancel order for payment intent ${paymentIntent.id}`, error);
         }
@@ -143,20 +63,8 @@ export const handleStripeWebhook = async (req: WebhookRequest, res, next: NextFu
 
 export const cancelOrder = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-        if (req.user?.role !== UserRoles.User) throw { status: 401, message: "Unauthorized" };
-
-        const orderId = parseInt(req.params.orderId, 10);
-        const order = await Order.findOne({ where: { id: orderId, userId: req.user.id } });
-        if (!order) throw { status: 404, message: "Order not found" };
-        if (order.status !== OrderStatuses.Pending)
-            throw { status: 400, message: "Only pending orders can be cancelled" };
-
-        await order.update({ status: OrderStatuses.Cancelled });
-
-        if (order.discountCodeId) {
-            await DiscountCode.update({ used: false }, { where: { id: order.discountCodeId } });
-        }
-
+        // Rules (customer, own order, Pending only), locking, discount release and history: see transitionOrder
+        await transitionOrder(Number(req.params.orderId), OrderStatuses.Cancelled, { type: "customer", id: req.user.id }, { reason: "cancelled_by_customer" });
         res.status(200).json({ message: "Order cancelled" });
     } catch (error) {
         next(error);
@@ -165,8 +73,6 @@ export const cancelOrder = async (req: AuthRequest, res: Response, next: NextFun
 
 export const getUserOrders = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-        if (req.user?.role !== UserRoles.User) throw { status: 401, message: "Unauthorized" };
-
         const orders = await Order.findAll({
             where: { userId: req.user.id },
             include: [
@@ -205,8 +111,6 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response, next:
     const addressId = req.body.addressId;
 
     try {
-        if (req.user?.role !== UserRoles.User) throw { status: 401, message: "Unauthorized" };
-
         const userCart = (await Cart.findOne({
             where: { userId: user.id },
             include: [{ model: DiscountCode, as: "CartDiscount" }],
@@ -229,8 +133,6 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response, next:
 
         if (productsInCart.length === 0) throw { status: 400, message: "Cart is empty" };
 
-        const subtotal = productsInCart.reduce((acc, x) => acc + x.quantity * x.Product.finalPrice, 0);
-
         const errors: string[] = [];
         productsInCart.forEach((x) => {
             if (!x.Product.isActive) {
@@ -245,8 +147,7 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response, next:
             return res.status(400).json({ errors });
         }
 
-        let discountCode: DiscountCode | null = userCart.CartDiscount ?? null;
-        let discountAmount = 0;
+        const discountCode: DiscountCode | null = userCart.CartDiscount ?? null;
 
         if (discountCode) {
             if (new Date(discountCode.expirationDate) < new Date()) {
@@ -263,11 +164,16 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response, next:
                 await Cart.update({ discountCodeId: null }, { where: { id: userCart.id } });
                 throw { status: 400, message: "This discount code has already been used." };
             }
-            discountAmount = subtotal * (Number(discountCode.discountPercentage) / 100);
         }
 
-        const totalAmount = subtotal - discountAmount;
-        const stripeAmount = Math.round(totalAmount * 100);
+        // Same function as GET /cart, so the charged amount equals the total the customer saw
+        const totals = computeCartTotals(
+            productsInCart.map((x) => ({ price: x.Product.finalPrice, quantity: x.quantity })),
+            discountCode ? discountCode.discountPercentage : null,
+        );
+        const totalAmount = fromCents(totals.totalCents);
+        const discountAmount = fromCents(totals.discountCents);
+        const stripeAmount = totals.totalCents;
 
         const paymentIntent = await stripe.paymentIntents.create({
             amount: stripeAmount,

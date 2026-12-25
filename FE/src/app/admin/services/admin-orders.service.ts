@@ -38,7 +38,7 @@ export class AdminOrdersService {
         return this.http.get<AdminOrderDetail>(`${environment.apiUrl}/admin/orders/${id}`);
     }
 
-    updateOrderStatus(id: number, status: OrderStatus): Observable<{ id: number; status: OrderStatus }> {
-        return this.http.patch<{ id: number; status: OrderStatus }>(`${environment.apiUrl}/admin/orders/${id}/status`, { status });
+    updateOrderStatus(id: number, status: OrderStatus): Observable<{ id: number; status: OrderStatus; allowedTransitions: OrderStatus[] }> {
+        return this.http.patch<{ id: number; status: OrderStatus; allowedTransitions: OrderStatus[] }>(`${environment.apiUrl}/admin/orders/${id}/status`, { status });
     }
 }

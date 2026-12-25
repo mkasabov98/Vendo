@@ -1,23 +1,36 @@
 import { NextFunction, Response } from "express";
 import { AuthRequest } from "../../middlewares/authenticate.middleware";
-import { Product, ProductCreationAttributes } from "../../models/product.model";
+import { Product } from "../../models/product.model";
 import { ProductCategory } from "../../models/category.model";
 import { CartProduct } from "../../models/cartProduct.model";
 import { Op } from "sequelize";
-import { isAdmin } from "./admin.utils";
+import { z } from "zod";
+import { createProductSchema } from "../../validation/product.schemas";
+import { BadRequestError, NotFoundError } from "../../errors/AppError";
 
 // POST "/app/admin/products/create"
 export const createProduct = async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const body: ProductCreationAttributes = req.body;
+    // Already validated by createProductSchema: only admin-settable fields are present
+    // (no id, starReview, reviewsCount, finalPrice or timestamps).
+    const body: z.infer<typeof createProductSchema> = req.body;
     try {
-        if (!isAdmin(req.user)) {
-            throw { status: 401, message: "Unauthorized" };
+        const category = await ProductCategory.findByPk(body.productCategoryId);
+        if (!category) throw new NotFoundError("Category not found");
+        if (body.isActive === true && !category.isActive) {
+            throw new BadRequestError("Cannot activate a product in an inactive category");
         }
-        if (body.margin !== undefined && body.margin < 0) {
-            throw { status: 400, message: "Margin cannot be negative" };
-        }
-        if (body.imageUrl === "") delete (body as any).imageUrl;
-        const newProduct = await Product.create({ ...body, reviewsCount: 0 });
+
+        const newProduct = await Product.create({
+            name: body.name,
+            description: body.description,
+            productCategoryId: body.productCategoryId,
+            supplyPrice: body.supplyPrice,
+            margin: body.margin,
+            ...(body.stock !== undefined && { stock: body.stock }),
+            ...(body.imageUrl && { imageUrl: body.imageUrl }), // "" → model default placeholder
+            ...(body.isActive !== undefined && { isActive: body.isActive }),
+            reviewsCount: 0,
+        });
         await newProduct.reload({
             include: [{ model: ProductCategory, as: "ProductCategory", attributes: ["id", "categoryName", "isActive"] }],
         });
@@ -31,10 +44,6 @@ export const createProduct = async (req: AuthRequest, res: Response, next: NextF
 export const updateProduct = async (req: AuthRequest, res: Response, next: NextFunction) => {
     const productId = req.params.productId;
     try {
-        if (!isAdmin(req.user)) {
-            throw { status: 401, message: "Unauthorized" };
-        }
-
         const product = await Product.findByPk(productId);
         if (!product) {
             throw { status: 404, message: "Product not found" };
@@ -84,10 +93,6 @@ export const updateProduct = async (req: AuthRequest, res: Response, next: NextF
 // GET "/app/admin/products"
 export const getAdminProducts = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-        if (!isAdmin(req.user)) {
-            throw { status: 401, message: "Unauthorized" };
-        }
-
         const pageNumber = parseInt(req.query.pageNumber as string, 10) || 0;
         const itemsPerPage = parseInt(req.query.itemsPerPage as string, 10) || 20;
         const offset = pageNumber * itemsPerPage;
@@ -186,9 +191,6 @@ export const getAdminProducts = async (req: AuthRequest, res: Response, next: Ne
 export const getProductCartCount = async (req: AuthRequest, res: Response, next: NextFunction) => {
     const productId = req.params.productId;
     try {
-        if (!isAdmin(req.user)) {
-            throw { status: 401, message: "Unauthorized" };
-        }
         const cartCount = await CartProduct.count({ where: { productId } });
         res.status(200).json({ cartCount });
     } catch (error) {
@@ -200,9 +202,6 @@ export const getProductCartCount = async (req: AuthRequest, res: Response, next:
 export const deleteProduct = async (req: AuthRequest, res: Response, next: NextFunction) => {
     const productId = req.params.productId;
     try {
-        if (!isAdmin(req.user)) {
-            throw { status: 401, message: "Unauthorized" };
-        }
         const product = await Product.findByPk(productId);
         if (!product) {
             throw { status: 404, message: "Product not found" };
@@ -219,7 +218,6 @@ export const deleteProduct = async (req: AuthRequest, res: Response, next: NextF
 export const bulkUpdateProducts = async (req: AuthRequest, res: Response, next: NextFunction) => {
     const { ids, update } = req.body;
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
         if (!Array.isArray(ids) || ids.length === 0) throw { status: 400, message: "ids must be a non-empty array" };
 
         const { stock, isActive } = update ?? {};

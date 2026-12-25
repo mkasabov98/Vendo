@@ -1,9 +1,9 @@
 import { Router } from "express";
-import { authenticate } from "../../middlewares/authenticate.middleware";
 import { getDashboardStats } from "../../controllers/admin/admin-dashboard.controller";
 
+// Protected by authenticate + requireRole(Admin) in routes/admin/index.ts
 const router = Router();
 
-router.get("/", authenticate, getDashboardStats);
+router.get("/", getDashboardStats);
 
 export default router;

@@ -15,6 +15,7 @@ import { UserRoles } from "./enums/user-enums.enum";
 import { OrderStatuses } from "./enums/order-enums.enum";
 import { QueryTypes } from "sequelize";
 import crypto from "crypto";
+import { assertSeedAllowed } from "./seed-guard";
 
 const fp = (supplyPrice: number, margin: number) => supplyPrice + supplyPrice * (margin / 100);
 
@@ -31,6 +32,9 @@ async function backdate(table: string, id: number, datetime: string) {
 }
 
 async function seed() {
+    // Must run before anything touches the database — see seed-guard.ts
+    assertSeedAllowed();
+
     await sequelize.sync({ force: true });
     console.log("Database synced.");
 
@@ -4034,7 +4038,8 @@ async function seed() {
     await sequelize.close();
 }
 
-seed().catch((err) => {
+seed().catch(async (err) => {
     console.error("Seed failed:", err.message);
+    await sequelize.close().catch(() => undefined);
     process.exit(1);
 });

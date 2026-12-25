@@ -11,7 +11,8 @@ import { ConfirmDialogModule } from "primeng/confirmdialog";
 import { DrawerModule } from "primeng/drawer";
 import { ConfirmationService } from "primeng/api";
 import { ButtonModule } from "primeng/button";
-import { cartProduct } from "../models/cart.models";
+import { cartProduct, cartTotals } from "../models/cart.models";
+import { guestCartTotals } from "../services/guest-cart-totals";
 import { ProductsService } from "../services/products.service";
 import { TagModule } from "primeng/tag";
 import { TooltipModule } from "primeng/tooltip";
@@ -38,12 +39,9 @@ export class CartTableComponent implements OnInit, OnDestroy {
     public mobileConfirmVisible = false;
     private pendingRemoveProductId: number | null = null;
 
-    get cartSubtotal(): number {
-        if (!this.products || !this.products.length) return 0;
-        return this.products
-            .filter(p => p.isActive)
-            .reduce((acc, curr) => acc + curr.quantity! * curr.price, 0);
-    }
+    // Subtotal / discount / total shown in the footer. Logged in: from the backend (same calculation
+    // as checkout). Guest: guestCartTotals() (no discounts for guests).
+    public totals: cartTotals | null = null;
 
     get hasUnavailableItems(): boolean {
         return this.products.some(p => !p.isActive);
@@ -53,15 +51,6 @@ export class CartTableComponent implements OnInit, OnDestroy {
         return this.products.filter(p => !p.isActive).length;
     }
 
-    get discountAmount(): string {
-        if (!this.discount) return "0.00";
-        return (this.cartSubtotal * (this.discount.percentage / 100)).toFixed(2);
-    }
-
-    get cartFinalPrice(): string {
-        if (!this.discount) return this.cartSubtotal.toFixed(2);
-        return (this.cartSubtotal - this.cartSubtotal * (this.discount.percentage / 100)).toFixed(2);
-    }
     constructor(private authService: AuthService, private toastService: ToastService, private cartService: CartService, private confirmationService: ConfirmationService, private productsService: ProductsService, private router: Router, private breakpointObserver: BreakpointObserver) {}
 
     ngOnInit(): void {
@@ -86,6 +75,10 @@ export class CartTableComponent implements OnInit, OnDestroy {
 
         this.cartService.discountSubject$.pipe(takeUntil(this.destroy$)).subscribe((discount) => {
             this.discount = discount;
+        });
+
+        this.cartService.totals$.pipe(takeUntil(this.destroy$)).subscribe((totals) => {
+            this.totals = totals;
         });
 
         this.cartService.cartSynced$.pipe(takeUntil(this.destroy$)).subscribe((data) => {
@@ -125,6 +118,7 @@ export class CartTableComponent implements OnInit, OnDestroy {
                 .subscribe(
                     (res) => {
                         this.products = res.items;
+                        this.cartService.setTotals(guestCartTotals(this.products));
                         this.cartService.unavailableItems$.next(this.hasUnavailableItems);
                     },
                     (err) => {
@@ -136,7 +130,7 @@ export class CartTableComponent implements OnInit, OnDestroy {
                 .getCartProducts()
                 .pipe(
                     take(1),
-                    map(({ items, totalPrice }) => {
+                    map(({ items, totalPrice, totals }) => {
                         return {
                             items: items.map((x) => {
                                 return {
@@ -146,12 +140,14 @@ export class CartTableComponent implements OnInit, OnDestroy {
                                 };
                             }),
                             totalPrice,
+                            totals,
                         };
                     })
                 )
                 .subscribe(
                     (res) => {
                         this.products = res.items;
+                        this.cartService.setTotals(res.totals);
                         this.cartService.unavailableItems$.next(this.hasUnavailableItems);
                     },
                     (err) => {
@@ -187,6 +183,7 @@ export class CartTableComponent implements OnInit, OnDestroy {
                 .subscribe(
                     (res) => {
                         this.updateCart(productId, quantity);
+                        this.cartService.refreshTotals();
                         this.toastService.show("Cart has been updated.", "success");
                     },
                     (error) => {
@@ -206,6 +203,7 @@ export class CartTableComponent implements OnInit, OnDestroy {
 
         this.cartService.cartItemsSubject$.next(this.products.reduce((acc, curr) => acc + curr.quantity!, 0));
         this.cartService.unavailableItems$.next(this.hasUnavailableItems);
+        if (this.loggedUser.id === -1) this.cartService.setTotals(guestCartTotals(this.products));
     }
 
     openConfirmDialog(productId: number, prevQuantity: number) {

@@ -106,9 +106,23 @@ Product.init(
     }
 );
 
+const computeFinalPrice = (product: Product) => Number(product.supplyPrice) * (1 + Number(product.margin) / 100);
+
+// Creates: finalPrice must be set before validation because the column is NOT NULL.
 Product.beforeValidate((product: Product) => {
     product.stock = product.stock ?? 0;
-    const sp = Number(product.supplyPrice);
-    const m = Number(product.margin);
-    product.finalPrice = sp * (1 + m / 100);
+    product.finalPrice = computeFinalPrice(product);
+});
+
+// Updates via instance.save()/instance.update(): Sequelize decides which columns to write
+// (the ones changed by the caller) BEFORE beforeValidate runs, so the finalPrice set there
+// is silently dropped. beforeUpdate receives save()'s own options, so add the column here.
+//
+// Static Product.update(...) does NOT run these hooks: never change supplyPrice or margin
+// through it, or finalPrice will be stale.
+Product.beforeUpdate((product: Product, options) => {
+    product.finalPrice = computeFinalPrice(product);
+    if (product.changed("finalPrice") && options.fields && !options.fields.includes("finalPrice")) {
+        options.fields.push("finalPrice");
+    }
 });

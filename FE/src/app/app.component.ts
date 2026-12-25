@@ -4,7 +4,7 @@ import { ToastModule } from "primeng/toast";
 import { ToastService } from "./shared/services/toast.service";
 import { AuthService } from "./auth/services/auth.service";
 import { CartService } from "./storefront/services/cart.service";
-import { concatMap, of, take } from "rxjs";
+import { concatMap, of, take, tap } from "rxjs";
 import { UserRoles } from "./auth/models/auth.models";
 
 @Component({
@@ -27,7 +27,13 @@ export class AppComponent implements OnInit {
                     take(1),
                     concatMap((res) => {
                         if (res.role !== UserRoles.Admin) {
-                            return this.cartService.getCartProducts();
+                            // Retry a guest-cart merge that failed at login (the guest cart is kept until it succeeds)
+                            return this.cartService.mergeGuestCart().pipe(
+                                tap((merge) => {
+                                    if (merge && merge !== "failed") this.toastService.show(merge.message, "info");
+                                }),
+                                concatMap(() => this.cartService.getCartProducts())
+                            );
                         }
                         return of({ items: [], totalPrice: 0 });
                     })

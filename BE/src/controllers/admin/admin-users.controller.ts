@@ -4,25 +4,18 @@ import { User } from "../../models/user.model";
 import { UserRoles } from "../../enums/user-enums.enum";
 import { QueryTypes } from "sequelize";
 import sequelize from "../../config/database";
-import { isAdmin } from "./admin.utils";
+import { ConflictError } from "../../errors/AppError";
 
 // POST /app/admin/register
 export const registerAdmin = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    // Email format and password rules are enforced by registerSchema (routes/admin/index.ts)
     const body: { email: string; password: string } = { email: req.body.email, password: req.body.password };
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
-
-        const passwordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*])[A-Za-z\d!@#$%^&*]{8,}$/;
-        if (!body.password || !passwordPattern.test(body.password))
-            throw { status: 400, message: "Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number, and a special character (!@#$%^&*)." };
-
         const existingUser = await User.findOne({ where: { email: body.email } });
-        if (existingUser) throw { status: 404, message: "There is a user associated with that email" };
+        if (existingUser) throw new ConflictError("There is a user associated with that email");
 
         const newAdmin = await User.create({ ...body, role: UserRoles.Admin });
-        const { password, ...adminData } = newAdmin.get();
-
-        res.status(201).json(adminData);
+        res.status(201).json(newAdmin); // User.toJSON() omits the password hash
     } catch (error) {
         next(error);
     }
@@ -31,8 +24,6 @@ export const registerAdmin = async (req: AuthRequest, res: Response, next: NextF
 // GET /app/admin/users/customers
 export const getAdminCustomers = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
-
         const pageNumber = Math.max(0, parseInt(req.query.pageNumber as string, 10) || 0);
         const itemsPerPage = Math.min(100, Math.max(1, parseInt(req.query.itemsPerPage as string, 10) || 20));
         const offset = pageNumber * itemsPerPage;
@@ -100,7 +91,6 @@ export const getAdminCustomers = async (req: AuthRequest, res: Response, next: N
 export const getCustomerOrders = async (req: AuthRequest, res: Response, next: NextFunction) => {
     const customerId = parseInt(req.params.id, 10);
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
         if (isNaN(customerId)) throw { status: 400, message: "Invalid customer ID" };
 
         const rows: any[] = await sequelize.query(
@@ -132,8 +122,6 @@ export const getCustomerOrders = async (req: AuthRequest, res: Response, next: N
 // GET /app/admin/users/admins
 export const getAdminAdmins = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
-
         const admins = await User.findAll({
             where: { role: UserRoles.Admin },
             attributes: ["id", "email", "createdAt"],

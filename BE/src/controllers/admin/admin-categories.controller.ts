@@ -4,13 +4,11 @@ import { Product } from "../../models/product.model";
 import { ProductCategory } from "../../models/category.model";
 import { QueryTypes } from "sequelize";
 import sequelize from "../../config/database";
-import { isAdmin, getStartDate } from "./admin.utils";
+import { getStartDate } from "./admin.utils";
 
 // GET /app/admin/categories
 export const getCategories = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
-
         const rows: any[] = await sequelize.query(
             `SELECT pc.id, pc.categoryName, pc.isActive,
                     COUNT(p.id) AS totalProducts,
@@ -42,10 +40,6 @@ export const createCategory = async (req: AuthRequest, res: Response, next: Next
     const user = req.user;
 
     try {
-        if (!isAdmin(user)) {
-            throw { status: 401, message: "Unauthorized" };
-        }
-
         const name = body.categoryName?.trim();
         if (!name) throw { status: 400, message: "Category name is required" };
 
@@ -67,8 +61,6 @@ export const createCategory = async (req: AuthRequest, res: Response, next: Next
 export const setCategoryActive = async (req: AuthRequest, res: Response, next: NextFunction) => {
     const categoryId = req.params.id;
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
-
         const category = await ProductCategory.findByPk(categoryId);
         if (!category) throw { status: 404, message: "Category not found" };
 
@@ -85,8 +77,6 @@ export const setCategoryActive = async (req: AuthRequest, res: Response, next: N
 export const setCategoryInactive = async (req: AuthRequest, res: Response, next: NextFunction) => {
     const categoryId = req.params.id;
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
-
         const category = await ProductCategory.findByPk(categoryId);
         if (!category) throw { status: 404, message: "Category not found" };
 
@@ -105,8 +95,6 @@ export const setCategoryInactive = async (req: AuthRequest, res: Response, next:
 // GET /app/admin/categories/analytics?timeframe=30d
 export const getCategoriesAnalytics = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
-
         const timeframe = (req.query.timeframe as string) || "all";
         const startDate = getStartDate(timeframe);
         const dateClause = startDate ? "AND DATE(o.createdAt) >= DATE(:startDate)" : "";
@@ -148,8 +136,6 @@ export const getCategoriesAnalytics = async (req: AuthRequest, res: Response, ne
 export const getCategoryTopProducts = async (req: AuthRequest, res: Response, next: NextFunction) => {
     const categoryId = req.params.id;
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
-
         const timeframe = (req.query.timeframe as string) || "all";
         const startDate = getStartDate(timeframe);
         const dateClause = startDate ? "AND DATE(o.createdAt) >= DATE(:startDate)" : "";

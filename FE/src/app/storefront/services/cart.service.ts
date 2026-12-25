@@ -1,6 +1,6 @@
 import { HttpClient } from "@angular/common/http";
 import { Injectable } from "@angular/core";
-import { cartProduct, getCartProductsResponse, updateCartProductResponse } from "../models/cart.models";
+import { cartProduct, cartTotals, getCartProductsResponse, mergeCartResponse, updateCartProductResponse } from "../models/cart.models";
 import { environment } from "../../../environments/environment";
 import { BehaviorSubject, catchError, EMPTY, map, Observable, of, Subject, tap } from "rxjs";
 import { ToastService } from "../../shared/services/toast.service";
@@ -16,6 +16,12 @@ export class CartService {
     public unavailableItems$ = new BehaviorSubject<boolean>(false);
     public cartSynced$ = new Subject<getCartProductsResponse>();
     private stripePromise: Promise<Stripe | null>;
+
+    // Latest cart totals (subtotal / discount / total). For logged-in users they always come from
+    // the backend, which uses the same calculation as checkout, so the UI never shows a total
+    // that differs from the amount charged.
+    private totalsSubject = new BehaviorSubject<cartTotals | null>(null);
+    public readonly totals$ = this.totalsSubject.asObservable();
 
     constructor(private http: HttpClient, private toastService: ToastService) {
         this.stripePromise = loadStripe(environment.STRIPE_PUBLISHABLE_KEY);
@@ -62,6 +68,41 @@ export class CartService {
         localStorage.setItem("localCart", JSON.stringify(localCart));
     }
 
+    public setTotals(totals: cartTotals | null | undefined): void {
+        this.totalsSubject.next(totals ?? null);
+    }
+
+    // Re-reads the totals from the backend after anything that changes them
+    // (quantity change, item removed, discount applied/removed).
+    public refreshTotals(): void {
+        this.getCartProducts().subscribe({
+            next: (res) => this.setTotals(res.totals),
+            error: () => undefined, // keep the last known totals; the failing action already reported its error
+        });
+    }
+
+    // Moves the guest cart (localStorage) into the logged-in user's cart. The guest cart is only
+    // deleted after the server confirmed the merge; if the request fails it is kept and the merge
+    // is retried on the next app start (see app.component.ts).
+    // Emits the merge report, null when there was nothing to merge, or "failed".
+    public mergeGuestCart(): Observable<mergeCartResponse | null | "failed"> {
+        let guestCart: { productId: number; productQuantity: number }[] = [];
+        try {
+            guestCart = JSON.parse(localStorage.getItem("localCart") || "[]");
+        } catch {
+            localStorage.removeItem("localCart"); // unreadable, nothing to recover
+        }
+        if (!Array.isArray(guestCart) || guestCart.length === 0) {
+            localStorage.removeItem("localCart");
+            return of(null);
+        }
+
+        return this.updateCart(guestCart).pipe(
+            tap(() => localStorage.removeItem("localCart")),
+            catchError(() => of("failed" as const))
+        );
+    }
+
     public getCartProducts(): Observable<getCartProductsResponse> {
         return this.http.get<getCartProductsResponse>(`${environment.apiUrl}/cart`, {
             observe: "body",
@@ -78,8 +119,8 @@ export class CartService {
         );
     }
 
-    public updateCart(products: { productId: number; productQuantity: number }[]): Observable<{ message: string }> {
-        return this.http.patch<{ message: string }>(`${environment.apiUrl}/cart/updateCart`, products, {
+    public updateCart(products: { productId: number; productQuantity: number }[]): Observable<mergeCartResponse> {
+        return this.http.patch<mergeCartResponse>(`${environment.apiUrl}/cart/updateCart`, products, {
             observe: "body",
         });
     }

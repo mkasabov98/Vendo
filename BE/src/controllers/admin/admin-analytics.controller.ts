@@ -2,7 +2,6 @@ import { NextFunction, Response } from "express";
 import { AuthRequest } from "../../middlewares/authenticate.middleware";
 import { QueryTypes } from "sequelize";
 import sequelize from "../../config/database";
-import { isAdmin } from "./admin.utils";
 
 function buildGroupExpr(alias: string, groupBy: string): string {
     const col = `\`${alias}\`.\`createdAt\``;
@@ -23,8 +22,6 @@ function buildGroupExpr(alias: string, groupBy: string): string {
 // GET /admin/analytics/timeseries?startDate=2024-01-01&endDate=2024-12-31&groupBy=month
 export const getAnalyticsTimeseries = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
-
         const { startDate, endDate } = req.query as { startDate: string; endDate: string };
         const groupBy = (req.query.groupBy as string) || "month";
 
@@ -105,8 +102,6 @@ export const getAnalyticsTimeseries = async (req: AuthRequest, res: Response, ne
 // GET /admin/analytics/breakdown?startDate=2024-01-01&endDate=2024-12-31
 export const getAnalyticsBreakdown = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
-
         const { startDate, endDate } = req.query as { startDate: string; endDate: string };
         if (!startDate || !endDate) throw { status: 400, message: "startDate and endDate are required" };
 

@@ -37,7 +37,6 @@ DiscountCode.init(
         code: {
             type: DataTypes.STRING,
             allowNull: false,
-            unique: true,
         },
         userId: {
             type: DataTypes.INTEGER.UNSIGNED,
@@ -66,5 +65,10 @@ DiscountCode.init(
         sequelize,
         tableName: "DiscountCodes",
         modelName: "DiscountCode",
+        // Named index instead of column-level `unique: true`: sync({ alter: true }) re-applies
+        // column-level UNIQUE on every boot and MySQL adds another index each time
+        // (code_2, code_3, ...). Named indexes are matched by name and created only once.
+        // The name matches the index that already exists in deployed databases.
+        indexes: [{ name: "code", unique: true, fields: ["code"] }],
     }
 );

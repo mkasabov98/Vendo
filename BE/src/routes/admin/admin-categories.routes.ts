@@ -1,14 +1,16 @@
 import { Router } from "express";
-import { authenticate } from "../../middlewares/authenticate.middleware";
+import { validate } from "../../middlewares/validate.middleware";
+import { categoryIdParams, createCategorySchema } from "../../validation/category.schemas";
 import { getCategories, createCategory, setCategoryActive, setCategoryInactive, getCategoriesAnalytics, getCategoryTopProducts } from "../../controllers/admin/admin-categories.controller";
 
+// Protected by authenticate + requireRole(Admin) in routes/admin/index.ts
 const router = Router();
 
-router.get("/", authenticate, getCategories);
-router.post("/", authenticate, createCategory);
-router.get("/analytics", authenticate, getCategoriesAnalytics);
-router.get("/:id/top-products", authenticate, getCategoryTopProducts);
-router.patch("/:id/set-active", authenticate, setCategoryActive);
-router.patch("/:id/set-inactive", authenticate, setCategoryInactive);
+router.get("/", getCategories);
+router.post("/", validate({ body: createCategorySchema }), createCategory);
+router.get("/analytics", getCategoriesAnalytics);
+router.get("/:id/top-products", validate({ params: categoryIdParams }), getCategoryTopProducts);
+router.patch("/:id/set-active", validate({ params: categoryIdParams }), setCategoryActive);
+router.patch("/:id/set-inactive", validate({ params: categoryIdParams }), setCategoryInactive);
 
 export default router;

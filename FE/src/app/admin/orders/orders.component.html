@@ -231,6 +231,23 @@
                     }
                 </section>
 
+                <!-- Status history -->
+                @if (selectedOrder.statusHistory.length) {
+                    <section class="drawer-section">
+                        <h3 class="section-title">History</h3>
+                        <ul class="status-history">
+                            @for (h of selectedOrder.statusHistory; track $index) {
+                                <li>
+                                    <span class="history-change">{{ historyLabel(h.fromStatus) }} → {{ historyLabel(h.toStatus) }}</span>
+                                    <span class="history-meta">
+                                        {{ h.createdAt | date: "MMM d, y, HH:mm" }} · {{ h.actorType }}{{ h.actorId ? " #" + h.actorId : "" }}{{ h.reason ? " · " + h.reason : "" }}
+                                    </span>
+                                </li>
+                            }
+                        </ul>
+                    </section>
+                }
+
                 <!-- Actions -->
                 @if (canTransitionTo(OrderStatus.Shipped) || canTransitionTo(OrderStatus.Delivered) || canTransitionTo(OrderStatus.Cancelled)) {
                     <section class="drawer-section actions-section">

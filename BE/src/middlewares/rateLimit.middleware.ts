@@ -1,0 +1,42 @@
+import { Request } from "express";
+import { rateLimit, Options } from "express-rate-limit";
+
+// Counters are kept in memory: correct for a single instance. With several instances behind a
+// load balancer, use a shared store (Redis/MySQL) so limits are not multiplied per instance.
+//
+// Client IPs come from req.ip, which relies on the "trust proxy" setting in app.ts
+// (Railway sits behind a proxy; without it every client would share the proxy's IP).
+
+const FIFTEEN_MINUTES = 15 * 60 * 1000;
+const ONE_HOUR = 60 * 60 * 1000;
+
+const limiter = (windowMs: number, limit: number, message: string, extra: Partial<Options> = {}) =>
+    rateLimit({
+        windowMs,
+        limit,
+        standardHeaders: "draft-7", // RateLimit + Retry-After headers
+        legacyHeaders: false,
+        message: { message },
+        ...extra,
+    });
+
+// Login, per IP: every attempt counts.
+export const loginIpLimiter = limiter(FIFTEEN_MINUTES, 10, "Too many login attempts. Please try again in 15 minutes.");
+
+// Login, per account: only failed attempts count, so a user who logs in successfully is never
+// blocked. Stops slow distributed guessing against one account from many IPs.
+export const loginAccountLimiter = limiter(
+    FIFTEEN_MINUTES,
+    5,
+    "Too many failed login attempts for this account. Please try again in 15 minutes.",
+    {
+        skipSuccessfulRequests: true,
+        keyGenerator: (req: Request) => {
+            const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+            return `login-email:${email}`;
+        },
+    },
+);
+
+// Registration, per IP: limits account/discount-code farming and welcome-email flooding.
+export const registerIpLimiter = limiter(ONE_HOUR, 5, "Too many accounts created from this network. Please try again later.");

@@ -8,7 +8,7 @@ import { ToastService } from "../../shared/services/toast.service";
 import { AuthService } from "../services/auth.service";
 import { FloatLabel } from "primeng/floatlabel";
 import { InputTextModule } from "primeng/inputtext";
-import { concatMap, map, of, Subject, take, takeUntil, tap } from "rxjs";
+import { concatMap, of, Subject, take, takeUntil, tap } from "rxjs";
 import { PasswordModule } from "primeng/password";
 import { CartService } from "../../storefront/services/cart.service";
 import { UserRoles } from "../models/auth.models";
@@ -76,24 +76,22 @@ export class LoginComponent implements OnInit, OnDestroy {
                     }
                 }),
                 concatMap((res) => {
-                    const isUser = res.role === UserRoles.User;
-                    const localCart = localStorage.getItem("localCart");
-                    if (isUser) localStorage.removeItem("localCart");
+                    // Admins have no cart: their guest cart stays in localStorage untouched.
+                    if (res.role !== UserRoles.User) return of(null);
 
-                    if (localCart && isUser) {
-                        return this.cartService.updateCart(JSON.parse(localCart)).pipe(
-                            map((updateCartRes) => ({ isUser, updated: true, updateCartRes }))
-                        );
-                    }
-                    if (!localCart && isUser) return of({ isUser, updated: false, updateCartRes: null });
-                    return of({ isUser: false, updated: false, updateCartRes: null });
-                }),
-                concatMap((res) => {
-                    if (res.isUser) {
-                        if (res.updated) this.toastService.show(res.updateCartRes?.message!, "info");
-                        return this.cartService.getCartProducts();
-                    }
-                    return of(null);
+                    // The guest cart is only removed once the server has merged it. A failed merge
+                    // is not a failed login: keep the guest cart and retry on the next app start.
+                    return this.cartService.mergeGuestCart().pipe(
+                        tap((merge) => {
+                            if (merge === "failed") {
+                                this.toastService.show("We couldn't move your saved cart yet. We'll try again automatically.", "info");
+                            } else if (merge) {
+                                const partial = merge.adjusted.length > 0 || merge.skipped.length > 0;
+                                this.toastService.show(merge.message, partial ? "warn" : "info");
+                            }
+                        }),
+                        concatMap(() => this.cartService.getCartProducts())
+                    );
                 })
             )
             .subscribe(
@@ -102,6 +100,7 @@ export class LoginComponent implements OnInit, OnDestroy {
                         this.cartService.cartItemsSubject$.next(
                             res.items.reduce((acc, curr) => acc + curr.quantity!, 0)
                         );
+                        this.cartService.setTotals(res.totals);
                         this.cartService.cartSynced$.next(res);
                     }
                     this.isLoading = false;

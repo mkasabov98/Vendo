@@ -91,21 +91,21 @@
             }
 
             <!-- Order summary -->
-            @if (cartSubtotal > 0) {
+            @if (totals && totals.subtotal > 0) {
                 <div class="order-summary">
                     <div class="summary-row">
                         <span>Subtotal</span>
-                        <span>{{ "$" + cartSubtotal.toFixed(2) }}</span>
+                        <span>{{ "$" + totals.subtotal.toFixed(2) }}</span>
                     </div>
-                    @if (appliedDiscount) {
+                    @if (totals.discount > 0) {
                         <div class="summary-row discount">
-                            <span>Discount ({{ appliedDiscount.percentage }}%)</span>
-                            <span>-{{ "$" + discountAmount.toFixed(2) }}</span>
+                            <span>Discount ({{ totals.discountPercentage }}%)</span>
+                            <span>-{{ "$" + totals.discount.toFixed(2) }}</span>
                         </div>
                     }
                     <div class="summary-row total">
                         <span>Total</span>
-                        <span>{{ "$" + cartTotal.toFixed(2) }}</span>
+                        <span>{{ "$" + totals.total.toFixed(2) }}</span>
                     </div>
                 </div>
             }

@@ -3,9 +3,16 @@ import { User } from "../../models/user.model";
 import { Cart } from "../../models/cart.model";
 import { DiscountCode } from "../../models/discountCode.model";
 import { UserRoles } from "../../enums/user-enums.enum";
-import jwt from "jsonwebtoken";
+import bcrypt from "bcrypt";
 import crypto from "crypto";
 import { sendWelcomeEmail } from "../../services/email.service";
+import { issueToken } from "../../services/token.service";
+import { ConflictError, UnauthorizedError } from "../../errors/AppError";
+
+// Compared against when the email is unknown, so a login for a non-existent account takes as
+// long as one with a wrong password (same bcrypt cost as real hashes, see user.model.ts).
+const DUMMY_PASSWORD_HASH = bcrypt.hash(crypto.randomBytes(16).toString("hex"), 10);
+const INVALID_CREDENTIALS = "Invalid email or password";
 
 // POST /app/auth/register
 export const registerUser = async (req: Request, res: Response, next: NextFunction) => {
@@ -18,7 +25,6 @@ export const registerUser = async (req: Request, res: Response, next: NextFuncti
         });
         if (!existingUser) {
             const newUser = await User.create({ ...body, role: UserRoles.User });
-            const { password, ...userData } = newUser.get();
             await Cart.findOrCreate({ where: { userId: newUser.id } });
 
             const code = "WELCOME-" + crypto.randomBytes(4).toString("hex").toUpperCase();
@@ -29,12 +35,9 @@ export const registerUser = async (req: Request, res: Response, next: NextFuncti
             sendWelcomeEmail(newUser.email, code).catch((err) =>
                 console.error("Failed to send welcome email:", err)
             );
-            return res.status(201).json(userData);
+            return res.status(201).json(newUser); // User.toJSON() omits the password hash
         }
-        throw {
-            status: 400,
-            message: "There is a user with that email",
-        };
+        throw new ConflictError("There is a user with that email");
     } catch (error) {
         next(error);
     }
@@ -44,36 +47,23 @@ export const registerUser = async (req: Request, res: Response, next: NextFuncti
 export const login = async (req: Request, res: Response, next: NextFunction) => {
     try {
         const body = req.body;
-        const existingUser = await User.findOne({
+        // Login is the one place that needs the hash (excluded by the default scope)
+        const existingUser = await User.scope("withPassword").findOne({
             where: {
                 email: body.email,
             },
         });
 
-        if (!existingUser) {
-            throw {
-                status: 400,
-                message: "There is no registered user with that email",
-            };
+        // Same response and (roughly) same duration whether the email exists or not, so the
+        // endpoint cannot be used to find out which emails have an account.
+        const passwordMatch = existingUser
+            ? await existingUser.checkPassword(body.password)
+            : await bcrypt.compare(body.password, await DUMMY_PASSWORD_HASH).then(() => false);
+        if (!existingUser || !passwordMatch) {
+            throw new UnauthorizedError(INVALID_CREDENTIALS);
         }
 
-        const passwordMatch = await existingUser.checkPassword(body.password);
-        if (!passwordMatch) {
-            throw {
-                status: 400,
-                message: "Password does not match to the provided email",
-            };
-        }
-
-        const token = jwt.sign(
-            {
-                id: existingUser.id,
-                role: existingUser.role,
-                email: existingUser.email,
-            },
-            process.env.JWT_SECRET!,
-            { expiresIn: 3600 }
-        );
+        const token = issueToken(existingUser);
         res.status(200).json({
             userData: { email: existingUser.email, id: existingUser.id, role: existingUser.role },
             token,

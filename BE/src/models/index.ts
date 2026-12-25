@@ -8,6 +8,8 @@ import { Address } from "./address.model";
 import { Review } from "./review.model";
 import { ProductCategory } from "./category.model";
 import { DiscountCode } from "./discountCode.model";
+import { Outbox } from "./outbox.model";
+import { OrderStatusHistory } from "./orderStatusHistory.model";
 
 void Product;
 void User;
@@ -19,6 +21,7 @@ void Address;
 void Review;
 void ProductCategory;
 void DiscountCode;
+void Outbox;
 
 CartProduct.belongsTo(Cart, { foreignKey: "cartId", onUpdate: "CASCADE" });
 Cart.hasMany(CartProduct, { foreignKey: "cartId", onDelete: "CASCADE" });
@@ -62,3 +65,6 @@ User.hasMany(DiscountCode, { foreignKey: "userId", onDelete: "CASCADE" });
 Order.belongsTo(DiscountCode, { foreignKey: "discountCodeId", as: "DiscountCode" });
 
 Cart.belongsTo(DiscountCode, { foreignKey: "discountCodeId", as: "CartDiscount" });
+
+OrderStatusHistory.belongsTo(Order, { foreignKey: "orderId", onDelete: "CASCADE" });
+Order.hasMany(OrderStatusHistory, { foreignKey: "orderId", as: "statusHistory" });

@@ -1,6 +1,6 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { BehaviorSubject, map, Observable } from 'rxjs';
+import { BehaviorSubject, map, Observable, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { loggedUser } from '../models/auth.models';
 import { NO_USER } from '../../shared/constants/constants';
@@ -49,11 +49,25 @@ export class AuthService {
         );
     }
 
-    public changePassword(currentPassword: string, newPassword: string): Observable<{ message: string }> {
-        return this.http.patch<{ message: string }>(`${environment.apiUrl}/user/password`, {
-            currentPassword,
-            newPassword,
-        });
+    // A password change revokes every existing session on the server (including this one's
+    // token) and returns a fresh token for the current session.
+    public changePassword(currentPassword: string, newPassword: string): Observable<{ message: string; token?: string }> {
+        return this.http
+            .patch<{ message: string; token?: string }>(`${environment.apiUrl}/user/password`, {
+                currentPassword,
+                newPassword,
+            })
+            .pipe(tap((res) => this.storeToken(res.token)));
+    }
+
+    public storeToken(token: string | undefined): void {
+        if (token) localStorage.setItem('jwt', JSON.stringify(token));
+    }
+
+    // Drops the local session (used when the server rejects the token: revoked or expired).
+    public clearSession(): void {
+        localStorage.removeItem('jwt');
+        this.loggedUserSubject.next(NO_USER);
     }
 
     public restoreSessionFromStorage(): void {

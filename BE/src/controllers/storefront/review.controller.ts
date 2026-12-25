@@ -1,6 +1,5 @@
 import { NextFunction, Response } from "express";
 import { AuthRequest } from "../../middlewares/authenticate.middleware";
-import { UserRoles } from "../../enums/user-enums.enum";
 import { OrderProduct } from "../../models/orderProduct.model";
 import { Order } from "../../models/order.model";
 import { OrderStatuses } from "../../enums/order-enums.enum";
@@ -16,10 +15,6 @@ export const createReview = async (req: AuthRequest, res: Response, next: NextFu
     const body: { productId: number; starReview: number; review: string | null } = req.body;
 
     try {
-        if (user?.role !== UserRoles.User) {
-            throw { status: 401, message: "Unauthorized" };
-        }
-
         if (!Number.isInteger(body.starReview) || body.starReview < 1 || body.starReview > 5) {
             throw { status: 400, message: "starReview must be a whole number between 1 and 5." };
         }
@@ -141,10 +136,6 @@ export const updateReview = async (req: AuthRequest, res: Response, next: NextFu
     const body: { starReview: number; review: string | null } = req.body;
 
     try {
-        if (user?.role !== UserRoles.User) {
-            throw { status: 401, message: "Unauthorized" };
-        }
-
         if (!Number.isInteger(body.starReview) || body.starReview < 1 || body.starReview > 5) {
             throw { status: 400, message: "starReview must be a whole number between 1 and 5." };
         }

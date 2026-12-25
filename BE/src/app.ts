@@ -1,7 +1,9 @@
 require("dotenv").config();
 import express from "express";
 import cors from "cors";
+import helmet from "helmet";
 import sequelize from "./config/database";
+import { syncSchema } from "./config/schemaSync";
 
 import "./models/index";
 //Routes
@@ -11,10 +13,20 @@ import authRoutes from "./routes/shared/auth.routes";
 import userRoutes from "./routes/shared/user.routes";
 //Middlewares
 import { errorHandler } from "./middlewares/errorHandler";
+import { ForbiddenError } from "./errors/AppError";
 import { handleStripeWebhook } from "./controllers/storefront/order.controller";
 import { startStaleOrderReconciliation } from "./jobs/staleOrderReconciliation";
+import { startOutboxWorker } from "./services/outbox.service";
 
 const app = express();
+
+// Number of proxies between the client and this app (Railway: 1), so req.ip is the real client
+// IP (used by the rate limiters). Too high a value lets clients spoof their IP through
+// X-Forwarded-For; use TRUST_PROXY=0 when the app is exposed directly without a proxy.
+app.set("trust proxy", parseTrustProxy(process.env.TRUST_PROXY ?? "1"));
+
+// Standard security headers (nosniff, HSTS, frame/CORP policies, ...) and no X-Powered-By.
+app.use(helmet());
 
 app.post('/webhook', express.raw({ type: 'application/json' }), handleStripeWebhook);
 // Middlewares
@@ -28,7 +40,7 @@ const allowedOrigins = (process.env.FRONTEND_URL || "http://localhost:4200")
 app.use(cors({
     origin: (origin, callback) => {
         if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-        callback(new Error(`CORS: origin ${origin} not allowed`));
+        callback(new ForbiddenError(`CORS: origin ${origin} not allowed`));
     },
     credentials: true,
 }));
@@ -42,16 +54,26 @@ app.use("/app/user", userRoutes);
 
 app.use(errorHandler);
 
-// DB_SYNC=true runs sequelize.sync({ alter: true }) to create/update tables.
-// Use on first deploy to a fresh DB, then unset so subsequent boots only
-// authenticate (faster, and avoids accidental schema changes from model edits).
+// DB_SYNC=true updates the schema automatically on boot to match the models (new tables,
+// columns and indexes; changed columns). It never drops columns — see config/schemaSync.ts.
+// Interim solution until versioned migrations replace it (see MIGRATIONS-PLAN.md).
 const startupPromise =
     process.env.DB_SYNC === "true"
-        ? sequelize.sync({ alter: true })
+        ? syncSchema()
         : sequelize.authenticate();
 
 startupPromise
-    .then(() => startStaleOrderReconciliation())
+    .then(() => {
+        startStaleOrderReconciliation();
+        startOutboxWorker(); // executes queued refunds, emails and admin alerts (with retries)
+    })
     .catch((err) => console.error("Sequelize startup error:", err));
+
+function parseTrustProxy(value: string): boolean | number | string {
+    if (value === "true") return true;
+    if (value === "false") return false;
+    if (/^\d+$/.test(value)) return Number(value);
+    return value; // e.g. "loopback" or a list of proxy IPs/subnets
+}
 
 export default app;

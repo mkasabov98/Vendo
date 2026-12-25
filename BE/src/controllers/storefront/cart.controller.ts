@@ -1,6 +1,5 @@
 import { NextFunction, Response } from "express";
 import { AuthRequest } from "../../middlewares/authenticate.middleware";
-import { UserRoles } from "../../enums/user-enums.enum";
 import { User } from "../../models/user.model";
 import { Cart } from "../../models/cart.model";
 import { CartProduct } from "../../models/cartProduct.model";
@@ -8,6 +7,7 @@ import { Product } from "../../models/product.model";
 import { DiscountCode } from "../../models/discountCode.model";
 import sequelize from "../../config/database";
 import { ProductCategory } from "../../models/category.model";
+import { computeCartTotals, toApiTotals } from "../../services/cartTotals.service";
 
 // PATCH app/cart/updateProduct
 export const updateCartProduct = async (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -15,10 +15,6 @@ export const updateCartProduct = async (req: AuthRequest, res: Response, next: N
     const userId = req.user.id;
 
     try {
-        if (req.user?.role !== UserRoles.User) {
-            throw { status: 401, message: "Unauthorized" };
-        }
-
         const existingProduct = await Product.findByPk(product.productId);
         if (!existingProduct) throw { status: 404, message: "Product with that Id does not exist" };
         if (!existingProduct.isActive && product.quantity > 0) throw { status: 400, message: "This product is no longer available" };
@@ -63,50 +59,93 @@ export const updateCartProduct = async (req: AuthRequest, res: Response, next: N
     }
 };
 
+type MergeSkipReason = "not_found" | "unavailable" | "out_of_stock";
+interface MergeReport {
+    merged: { productId: number; added: number }[];
+    adjusted: { productId: number; requested: number; added: number }[];
+    skipped: { productId: number; requested: number; reason: MergeSkipReason }[];
+}
+
+function mergeMessage(r: MergeReport): string {
+    const added = r.merged.length + r.adjusted.length;
+    const unavailable = r.skipped.filter((x) => x.reason !== "out_of_stock").length;
+    const outOfStock = r.skipped.length - unavailable;
+    if (added === 0 && r.skipped.length === 0) return "Your cart is up to date.";
+
+    const parts = [added > 0 ? `${added} item(s) from your saved cart were added to your cart` : "No items from your saved cart could be added"];
+    if (r.adjusted.length) parts.push(`${r.adjusted.length} reduced to the available stock`);
+    if (outOfStock) parts.push(`${outOfStock} out of stock`);
+    if (unavailable) parts.push(`${unavailable} no longer available`);
+    return parts.join(", ") + ".";
+}
+
 // PATCH app/cart/updateCart
+// Merges the guest cart (localStorage) into the user's cart after login. Each item is handled on
+// its own, so one stale/unavailable product no longer makes the whole merge fail:
+//   - unknown product                    -> skipped (not_found)
+//   - product or its category inactive    -> skipped (unavailable)
+//   - more than the stock allows          -> added up to the stock (adjusted), or skipped (out_of_stock)
+// The response reports what happened so the UI can tell the user.
 export const bulkUpdateCart = async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const products: { productId: number; productQuantity: number }[] = req.body;
-    const user = req.user;
+    const items: { productId: number; productQuantity: number }[] = req.body; // validated by bulkUpdateCartSchema
 
     try {
-        if (req.user?.role !== UserRoles.User) {
-            throw { status: 401, message: "Unauthorized" };
-        }
+        // Same productId twice in the guest cart -> one line with the summed quantity
+        const requested = new Map<number, number>();
+        for (const i of items) requested.set(i.productId, (requested.get(i.productId) ?? 0) + i.productQuantity);
+        const ids = [...requested.keys()];
 
-        const userCart = await Cart.findOne({
-            where: {
-                userId: user.id,
-            },
-        });
+        const [userCart] = await Cart.findOrCreate({ where: { userId: req.user.id } });
+        const report: MergeReport = { merged: [], adjusted: [], skipped: [] };
 
-        if (!userCart) throw { status: 404, message: "There is no cart associated with that user ID." };
-
-        const transaction = await sequelize.transaction();
-        try {
-            for (const product of products) {
-                const [row, created] = await CartProduct.findOrCreate({
-                    where: {
-                        cartId: userCart.id,
-                        productId: product.productId,
-                    },
-                    defaults: {
-                        cartId: userCart.id,
-                        productId: product.productId,
-                        quantity: product.productQuantity,
-                    },
-                    transaction: transaction,
+        if (ids.length > 0) {
+            await sequelize.transaction(async (transaction) => {
+                const products = await Product.findAll({
+                    where: { id: ids },
+                    include: [{ model: ProductCategory, as: "ProductCategory", attributes: ["isActive"] }],
+                    transaction,
                 });
+                const productById = new Map(products.map((p) => [p.id, p]));
 
-                if (!created) {
-                    await row.increment("quantity", { by: product.productQuantity, transaction: transaction });
+                const existingLines = await CartProduct.findAll({
+                    where: { cartId: userCart.id, productId: ids },
+                    transaction,
+                    lock: transaction.LOCK.UPDATE,
+                });
+                const lineByProductId = new Map(existingLines.map((l) => [l.productId, l]));
+
+                for (const [productId, wanted] of requested) {
+                    const product = productById.get(productId) as (Product & { ProductCategory?: ProductCategory }) | undefined;
+                    if (!product) {
+                        report.skipped.push({ productId, requested: wanted, reason: "not_found" });
+                        continue;
+                    }
+                    if (!product.isActive || product.ProductCategory?.isActive === false) {
+                        report.skipped.push({ productId, requested: wanted, reason: "unavailable" });
+                        continue;
+                    }
+
+                    const line = lineByProductId.get(productId);
+                    const inCart = line?.quantity ?? 0;
+                    const toAdd = Math.min(wanted, Math.max(0, product.stock - inCart));
+                    if (toAdd === 0) {
+                        report.skipped.push({ productId, requested: wanted, reason: "out_of_stock" });
+                        continue;
+                    }
+
+                    if (line) {
+                        await line.update({ quantity: inCart + toAdd }, { transaction });
+                    } else {
+                        await CartProduct.create({ cartId: userCart.id, productId, quantity: toAdd }, { transaction });
+                    }
+
+                    if (toAdd < wanted) report.adjusted.push({ productId, requested: wanted, added: toAdd });
+                    else report.merged.push({ productId, added: toAdd });
                 }
-            }
-            await transaction.commit();
-            res.status(201).json({ message: "Cart successfully updated!" });
-        } catch (error) {
-            await transaction.rollback();
-            next(error);
+            });
         }
+
+        res.status(200).json({ message: mergeMessage(report), ...report });
     } catch (error) {
         next(error);
     }
@@ -118,10 +157,6 @@ export const deleteProductFromCart = async (req: AuthRequest, res: Response, nex
     const userId = req.user.id;
 
     try {
-        if (req.user?.role !== UserRoles.User) {
-            throw { status: 401, message: "Unauthorized" };
-        }
-
         const userCart = await Cart.findOne({ where: { userId: userId } });
         if (!userCart) throw { status: 404, message: "Cart not found" };
 
@@ -144,15 +179,12 @@ export const getAllProductsInCart = async (req: AuthRequest, res: Response, next
         if (!user) {
             throw { status: 404, message: "There is no user associated with that userId" };
         }
-        if (req.user?.role !== UserRoles.User) {
-            throw { status: 401, message: "Unauthorized" };
-        }
-
-        const userCart = await Cart.findOne({
+        // Every customer has a cart; create it if the row is missing (e.g. older accounts)
+        await Cart.findOrCreate({ where: { userId } });
+        const userCart = (await Cart.findOne({
             where: { userId },
             include: [{ model: DiscountCode, as: "CartDiscount" }],
-        }) as Cart & { CartDiscount: DiscountCode | null };
-        if (!userCart) throw { status: 404, message: "There is no cart associated with that userId" };
+        })) as Cart & { CartDiscount: DiscountCode | null };
 
         const cartProducts = await CartProduct.findAll({
             where: { cartId: userCart.id },
@@ -172,11 +204,6 @@ export const getAllProductsInCart = async (req: AuthRequest, res: Response, next
             ],
         });
 
-        const totalPrice = cartProducts.reduce((acc, curr) => {
-            if (!curr.Product!.isActive) return acc;
-            return acc + curr.quantity * curr.Product!.finalPrice;
-        }, 0);
-
         const cartItems = cartProducts.map((x) => ({
             productId: x.productId,
             quantity: x.quantity,
@@ -195,7 +222,11 @@ export const getAllProductsInCart = async (req: AuthRequest, res: Response, next
                 ? { code: dc.code, percentage: Number(dc.discountPercentage) }
                 : null;
 
-        res.status(200).json({ items: cartItems, totalPrice, discount });
+        // Single source of truth for the money shown in the cart and charged at checkout
+        const totals = toApiTotals(computeCartTotals(cartItems, discount?.percentage ?? null));
+
+        // totalPrice (= subtotal) kept for backwards compatibility
+        res.status(200).json({ items: cartItems, totalPrice: totals.subtotal, discount, totals });
     } catch (error) {
         next(error);
     }
@@ -206,8 +237,6 @@ export const validateDiscountCode = async (req: AuthRequest, res: Response, next
     const { code } = req.body;
 
     try {
-        if (req.user?.role !== UserRoles.User) throw { status: 401, message: "Unauthorized" };
-
         const discountCode = await DiscountCode.findOne({ where: { code } });
 
         if (!discountCode) throw { status: 400, message: "Invalid discount code" };
@@ -226,8 +255,6 @@ export const validateDiscountCode = async (req: AuthRequest, res: Response, next
 // DELETE /app/cart/discount
 export const removeDiscountCode = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-        if (req.user?.role !== UserRoles.User) throw { status: 401, message: "Unauthorized" };
-
         await Cart.update({ discountCodeId: null }, { where: { userId: req.user.id } });
 
         res.status(200).json({ message: "Discount code removed" });

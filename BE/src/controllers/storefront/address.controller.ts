@@ -1,6 +1,5 @@
 import { NextFunction, Response } from "express";
 import { AuthRequest } from "../../middlewares/authenticate.middleware";
-import { UserRoles } from "../../enums/user-enums.enum";
 import { Address } from "../../models/address.model";
 import sequelize from "../../config/database";
 
@@ -9,15 +8,21 @@ export const createAddress = async (req: AuthRequest, res: Response, next: NextF
     const body: { country: string; city: string; address: string; isDefault: boolean } = req.body;
 
     try {
-        if (req.user?.role !== UserRoles.User) throw { status: 401, message: "Unauthorized" };
-
         const t = await sequelize.transaction();
         try {
             if (body.isDefault) {
                 await Address.update({ isDefault: false }, { where: { userId: user.id }, transaction: t });
             }
+            // Fields are listed explicitly and userId always comes from the token,
+            // so a client can never create an address on another account.
             const address = await Address.create(
-                { userId: user.id, ...body, isDefault: !!body.isDefault },
+                {
+                    country: body.country,
+                    city: body.city,
+                    address: body.address,
+                    isDefault: !!body.isDefault,
+                    userId: user.id,
+                },
                 { transaction: t }
             );
             await t.commit();
@@ -35,7 +40,6 @@ export const getAddresses = async (req: AuthRequest, res: Response, next: NextFu
     const user = req.user;
 
     try {
-        if (user?.role !== UserRoles.User) throw { status: 401, message: "Unauthorized" };
         const addresses = await Address.findAll({
             where: { userId: user.id },
             attributes: ["address", "city", "country", "id", "userId", "isDefault"],
@@ -52,8 +56,6 @@ export const setDefaultAddress = async (req: AuthRequest, res: Response, next: N
     const addressId = parseInt(req.params.addressId, 10);
 
     try {
-        if (user?.role !== UserRoles.User) throw { status: 401, message: "Unauthorized" };
-
         const address = await Address.findByPk(addressId);
         if (!address) throw { status: 404, message: "Address not found" };
         if (address.userId !== user.id) throw { status: 401, message: "Unauthorized" };
@@ -80,8 +82,6 @@ export const deleteAddress = async (req: AuthRequest, res: Response, next: NextF
     const addressId = req.params.addressId;
 
     try {
-        if (user?.role !== UserRoles.User) throw { status: 401, message: "Unauthorized" };
-
         const address = await Address.findByPk(addressId);
         if (!address) throw { status: 400, message: "There is no address with that Id" };
         if (address.userId !== user.id) throw { status: 401, message: "Unauthorized" };
@@ -98,8 +98,6 @@ export const updateAddress = async (req: AuthRequest, res: Response, next: NextF
     const addressId = parseInt(req.params.addressId, 10);
 
     try {
-        if (user?.role !== UserRoles.User) throw { status: 401, message: "Unauthorized" };
-
         let address = await Address.findByPk(addressId);
         if (!address) throw { status: 404, message: "Address not found" };
         if (address.userId !== user.id) throw { status: 401, message: "Unauthorized" };

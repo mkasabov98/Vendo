@@ -11,6 +11,7 @@ import { AddressService } from "../services/address.service";
 import { firstValueFrom, Subject, take, takeUntil } from "rxjs";
 import { FormsModule } from "@angular/forms";
 import { CartService } from "../services/cart.service";
+import { cartTotals } from "../models/cart.models";
 import { Stripe, StripeCardElement } from "@stripe/stripe-js";
 
 @Component({
@@ -44,20 +45,12 @@ export class ProcessOrderComponent implements OnInit, OnDestroy {
     public cardComplete = false;
     public cardError: string | null = null;
 
-    public cartSubtotal = 0;
+    // Subtotal / discount / total from the backend: the same calculation used for the Stripe charge.
+    public totals: cartTotals | null = null;
     public discountCodeInput = "";
     public appliedDiscount: { code: string; percentage: number } | null = null;
     public discountError: string | null = null;
     public isValidatingCode = false;
-
-    get discountAmount(): number {
-        if (!this.appliedDiscount) return 0;
-        return this.cartSubtotal * (this.appliedDiscount.percentage / 100);
-    }
-
-    get cartTotal(): number {
-        return this.cartSubtotal - this.discountAmount;
-    }
 
     constructor(private addressService: AddressService, private cartService: CartService) {}
 
@@ -69,8 +62,13 @@ export class ProcessOrderComponent implements OnInit, OnDestroy {
             this.hasUnavailableItems = val;
         });
         this.fetchAddresses();
+        // Follow the shared totals: they change when quantities are edited in the cart table next to
+        // this panel (previously the subtotal here was read once and went stale).
+        this.cartService.totals$.pipe(takeUntil(this.destroy$)).subscribe((totals) => {
+            this.totals = totals;
+        });
         this.cartService.getCartProducts().pipe(take(1)).subscribe((res) => {
-            this.cartSubtotal = res.totalPrice ?? 0;
+            this.cartService.setTotals(res.totals);
             if (res.discount) {
                 this.appliedDiscount = { code: res.discount.code, percentage: res.discount.percentage };
                 this.discountCodeInput = res.discount.code;
@@ -111,6 +109,7 @@ export class ProcessOrderComponent implements OnInit, OnDestroy {
             next: (res) => {
                 this.appliedDiscount = { code: res.code, percentage: res.discountPercentage };
                 this.cartService.discountSubject$.next(this.appliedDiscount);
+                this.cartService.refreshTotals();
                 this.isValidatingCode = false;
             },
             error: (err) => {
@@ -127,6 +126,7 @@ export class ProcessOrderComponent implements OnInit, OnDestroy {
                 this.discountCodeInput = "";
                 this.discountError = null;
                 this.cartService.discountSubject$.next(null);
+                this.cartService.refreshTotals();
             },
             error: (err) => {
                 this.discountError = err?.error?.message ?? "Failed to remove discount code. Please try again.";

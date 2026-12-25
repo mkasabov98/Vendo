@@ -6,14 +6,23 @@ import {
 } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
 import { Router } from '@angular/router';
-import { throwError } from 'rxjs';
+import { catchError, throwError } from 'rxjs';
 import { inject } from '@angular/core';
+import { AuthService } from '../../auth/services/auth.service';
+import { CartService } from '../../storefront/services/cart.service';
 
 export const authInterceptor: HttpInterceptorFn = (
     req: HttpRequest<unknown>,
     next: HttpHandlerFn
 ) => {
     const router = inject(Router);
+    const authService = inject(AuthService);
+    const cartService = inject(CartService);
+    const clearSessionAndRedirect = () => {
+        authService.clearSession();
+        cartService.updateCartBadge();
+        router.navigate(['/vendo']);
+    };
     const url = req.url;
     const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -106,5 +115,15 @@ export const authInterceptor: HttpInterceptorFn = (
         setHeaders: headers,
     });
 
-    return next(clonedReq);
+    // The server can reject a token that looks valid here: revoked after a password change,
+    // account role changed, clock skew, rotated secret... Drop the session instead of leaving
+    // the user "logged in" with every request failing.
+    return next(clonedReq).pipe(
+        catchError((error: unknown) => {
+            if (error instanceof HttpErrorResponse && error.status === 401) {
+                clearSessionAndRedirect();
+            }
+            return throwError(() => error);
+        })
+    );
 };

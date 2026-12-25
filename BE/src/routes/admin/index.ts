@@ -1,6 +1,9 @@
 import { Router } from "express";
-import { authenticate } from "../../middlewares/authenticate.middleware";
+import { authenticate, requireRole } from "../../middlewares/authenticate.middleware";
+import { validate } from "../../middlewares/validate.middleware";
+import { UserRoles } from "../../enums/user-enums.enum";
 import { registerAdmin } from "../../controllers/admin/admin-users.controller";
+import { registerSchema } from "../../validation/auth.schemas";
 import productsRouter from "./admin-products.routes";
 import ordersRouter from "./admin-orders.routes";
 import categoriesRouter from "./admin-categories.routes";
@@ -10,7 +13,10 @@ import usersRouter from "./admin-users.routes";
 
 const router = Router();
 
-router.post("/register", authenticate, registerAdmin);
+// Every route below (present and future) requires a valid token AND the Admin role.
+router.use(authenticate, requireRole(UserRoles.Admin));
+
+router.post("/register", validate({ body: registerSchema }), registerAdmin);
 router.use("/products", productsRouter);
 router.use("/orders", ordersRouter);
 router.use("/categories", categoriesRouter);

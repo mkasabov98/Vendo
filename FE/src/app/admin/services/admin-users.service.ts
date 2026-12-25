@@ -1,11 +1,14 @@
 import { HttpClient } from "@angular/common/http";
-import { Injectable } from "@angular/core";
+import { inject, Injectable } from "@angular/core";
 import { Observable } from "rxjs";
 import { environment } from "../../../environments/environment";
+import { AuthService } from "../../auth/services/auth.service";
 import { AdminCustomersParams, AdminCustomersResponse, AdminUser, CustomerOrder } from "../models/admin-users.models";
 
 @Injectable({ providedIn: "root" })
 export class AdminUsersService {
+    private authService = inject(AuthService);
+
     constructor(private http: HttpClient) {}
 
     getCustomers(params: AdminCustomersParams): Observable<AdminCustomersResponse> {
@@ -32,7 +35,9 @@ export class AdminUsersService {
         return this.http.get<CustomerOrder[]>(`${environment.apiUrl}/admin/users/customers/${customerId}/orders`);
     }
 
-    changePassword(currentPassword: string, newPassword: string): Observable<{ message: string }> {
-        return this.http.patch<{ message: string }>(`${environment.apiUrl}/user/password`, { currentPassword, newPassword });
+    // Same endpoint as the storefront: delegate so the fresh token returned by the server is stored
+    // (the old one is revoked by the password change).
+    changePassword(currentPassword: string, newPassword: string): Observable<{ message: string; token?: string }> {
+        return this.authService.changePassword(currentPassword, newPassword);
     }
 }

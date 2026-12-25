@@ -1,14 +1,16 @@
 import { Router } from "express";
-import { authenticate } from "../../middlewares/authenticate.middleware";
+import { validate } from "../../middlewares/validate.middleware";
+import { bulkUpdateProductsSchema, createProductSchema, productIdParams, updateProductSchema } from "../../validation/product.schemas";
 import { createProduct, updateProduct, getAdminProducts, getProductCartCount, deleteProduct, bulkUpdateProducts } from "../../controllers/admin/admin-products.controller";
 
+// Protected by authenticate + requireRole(Admin) in routes/admin/index.ts
 const router = Router();
 
-router.get("/", authenticate, getAdminProducts);
-router.post("/create", authenticate, createProduct);
-router.patch("/bulk-update", authenticate, bulkUpdateProducts);
-router.patch("/update/:productId", authenticate, updateProduct);
-router.get("/:productId/cart-count", authenticate, getProductCartCount);
-router.delete("/delete/:productId", authenticate, deleteProduct);
+router.get("/", getAdminProducts);
+router.post("/create", validate({ body: createProductSchema }), createProduct);
+router.patch("/bulk-update", validate({ body: bulkUpdateProductsSchema }), bulkUpdateProducts);
+router.patch("/update/:productId", validate({ params: productIdParams, body: updateProductSchema }), updateProduct);
+router.get("/:productId/cart-count", validate({ params: productIdParams }), getProductCartCount);
+router.delete("/delete/:productId", validate({ params: productIdParams }), deleteProduct);
 
 export default router;

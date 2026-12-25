@@ -29,7 +29,6 @@ ProductCategory.init(
         categoryName: {
             type: DataTypes.STRING,
             allowNull: false,
-            unique: true,
         },
         isActive: {
             type: DataTypes.BOOLEAN,
@@ -41,5 +40,10 @@ ProductCategory.init(
         sequelize,
         tableName: "ProductCategories",
         modelName: "ProductCategory",
+        // Named index instead of column-level `unique: true`: sync({ alter: true }) re-applies
+        // column-level UNIQUE on every boot and MySQL adds another index each time
+        // (categoryName_2, categoryName_3, ...). Named indexes are matched by name and created only once.
+        // The name matches the index that already exists in deployed databases.
+        indexes: [{ name: "categoryName", unique: true, fields: ["categoryName"] }],
     }
 );

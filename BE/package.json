@@ -20,12 +20,15 @@
         "cors": "^2.8.5",
         "dotenv": "^17.2.3",
         "express": "^5.1.0",
+        "express-rate-limit": "^8.7.6",
+        "helmet": "^8.3.1",
         "jsonwebtoken": "^9.0.2",
         "mysql2": "^3.15.3",
         "nodemailer": "^8.0.7",
         "nodemon": "^3.1.11",
         "sequelize": "^6.37.7",
-        "stripe": "^20.0.0"
+        "stripe": "^20.0.0",
+        "zod": "^4.6.7"
     },
     "devDependencies": {
         "@eslint/js": "^9.39.1",

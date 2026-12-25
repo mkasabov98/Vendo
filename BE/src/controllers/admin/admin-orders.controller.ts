@@ -1,19 +1,14 @@
 import { NextFunction, Response } from "express";
 import { AuthRequest } from "../../middlewares/authenticate.middleware";
-import { Order } from "../../models/order.model";
-import { User } from "../../models/user.model";
 import { QueryTypes } from "sequelize";
 import sequelize from "../../config/database";
-import stripe from "../../config/stripe";
-import { OrderStatuses, canTransitionTo } from "../../enums/order-enums.enum";
-import { sendOrderShippedEmail, sendOrderDeliveredEmail, sendOrderCancelledEmail } from "../../services/email.service";
-import { isAdmin } from "./admin.utils";
+import { OrderStatuses, allowedTransitions } from "../../enums/order-enums.enum";
+import { transitionOrder } from "../../services/orders.service";
+import { OrderStatusHistory } from "../../models/orderStatusHistory.model";
 
 // GET /app/admin/orders
 export const getAdminOrders = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
-
         const pageNumber = Math.max(0, parseInt(req.query.pageNumber as string, 10) || 0);
         const itemsPerPage = Math.min(100, Math.max(1, parseInt(req.query.itemsPerPage as string, 10) || 20));
         const offset = pageNumber * itemsPerPage;
@@ -113,7 +108,6 @@ export const getAdminOrders = async (req: AuthRequest, res: Response, next: Next
 export const getAdminOrderDetail = async (req: AuthRequest, res: Response, next: NextFunction) => {
     const orderId = parseInt(req.params.id, 10);
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
         if (isNaN(orderId)) throw { status: 400, message: "Invalid order ID" };
 
         const rows: any[] = await sequelize.query(
@@ -158,7 +152,18 @@ export const getAdminOrderDetail = async (req: AuthRequest, res: Response, next:
                 })),
         };
 
-        res.json(detail);
+        const history = await OrderStatusHistory.findAll({
+            where: { orderId },
+            attributes: ["fromStatus", "toStatus", "actorType", "actorId", "reason", "createdAt"],
+            order: [["createdAt", "ASC"], ["id", "ASC"]],
+        });
+
+        res.json({
+            ...detail,
+            // What this admin may change the order to (the frontend no longer keeps its own copy of the rules)
+            allowedTransitions: allowedTransitions(detail.status, "admin"),
+            statusHistory: history,
+        });
     } catch (error) {
         next(error);
     }
@@ -166,41 +171,14 @@ export const getAdminOrderDetail = async (req: AuthRequest, res: Response, next:
 
 // PATCH /app/admin/orders/:id/status
 export const updateAdminOrderStatus = async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const orderId = parseInt(req.params.id, 10);
-    const { status: newStatus } = req.body;
+    // Params/body validated by adminOrderIdParams / updateOrderStatusSchema
+    const orderId = Number(req.params.id);
+    const newStatus: OrderStatuses = req.body.status;
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
-        if (isNaN(orderId)) throw { status: 400, message: "Invalid order ID" };
-        if (typeof newStatus !== "number") throw { status: 400, message: "status must be a number" };
-
-        const order = await Order.findByPk(orderId);
-        if (!order) throw { status: 404, message: "Order not found" };
-
-        if (!canTransitionTo(order.status, newStatus)) {
-            throw { status: 400, message: `Cannot transition order from status ${order.status} to ${newStatus}` };
-        }
-
-        order.status = newStatus;
-        await order.save();
-
-        if (newStatus === OrderStatuses.Cancelled && order.stripePaymentIntentId) {
-            stripe.refunds
-                .create({ payment_intent: order.stripePaymentIntentId })
-                .catch((err) => console.error(`CRITICAL: Refund failed for order ${order.id} (PI: ${order.stripePaymentIntentId}):`, err));
-        }
-
-        const user = await User.findByPk(order.userId, { attributes: ["email"] });
-        if (user) {
-            if (newStatus === OrderStatuses.Shipped) {
-                sendOrderShippedEmail(user.email, order.id).catch((err) => console.error("Failed to send shipped email:", err));
-            } else if (newStatus === OrderStatuses.Delivered) {
-                sendOrderDeliveredEmail(user.email, order.id).catch((err) => console.error("Failed to send delivered email:", err));
-            } else if (newStatus === OrderStatuses.Cancelled) {
-                sendOrderCancelledEmail(user.email, order.id).catch((err) => console.error("Failed to send cancelled email:", err));
-            }
-        }
-
-        res.json({ id: order.id, status: order.status });
+        // Rules, row lock (409 when another admin changed it first), restock, refund/email via the
+        // outbox and status history: all in transitionOrder (services/orders.service.ts).
+        const order = await transitionOrder(orderId, newStatus, { type: "admin", id: req.user.id }, { reason: "changed_by_admin" });
+        res.json({ id: order.id, status: order.status, allowedTransitions: allowedTransitions(order.status, "admin") });
     } catch (error) {
         next(error);
     }

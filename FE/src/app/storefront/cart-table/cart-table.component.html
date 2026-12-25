@@ -105,17 +105,17 @@
     <div class="footer-wrapper">
         <div class="summary-row">
             <span>Subtotal</span>
-            <span>{{ "$" + cartSubtotal.toFixed(2) }}</span>
+            <span>{{ "$" + (totals?.subtotal ?? 0).toFixed(2) }}</span>
         </div>
-        @if (discount) {
+        @if (totals && totals.discount > 0) {
             <div class="summary-row discount">
-                <span>Discount ({{ discount.percentage }}%)</span>
-                <span>-{{ "$" + discountAmount }}</span>
+                <span>Discount ({{ totals.discountPercentage }}%)</span>
+                <span>-{{ "$" + totals.discount.toFixed(2) }}</span>
             </div>
         }
         <div class="summary-row total">
             <span>Total</span>
-            <span>{{ "$" + cartFinalPrice }}</span>
+            <span>{{ "$" + (totals?.total ?? 0).toFixed(2) }}</span>
         </div>
     </div>
 </div>

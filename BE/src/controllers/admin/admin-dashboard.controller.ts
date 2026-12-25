@@ -9,13 +9,11 @@ import { Op, fn, col, QueryTypes } from "sequelize";
 import sequelize from "../../config/database";
 import { UserRoles } from "../../enums/user-enums.enum";
 import { OrderStatuses } from "../../enums/order-enums.enum";
-import { isAdmin, getStartDate } from "./admin.utils";
+import { getStartDate } from "./admin.utils";
 
 // GET /app/admin/dashboard?timeframe=30d&categoryId=1&status=1
 export const getDashboardStats = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-        if (!isAdmin(req.user)) throw { status: 401, message: "Unauthorized" };
-
         const timeframe = (req.query.timeframe as string) || "all";
 
         const rawCategoryId = req.query.categoryId ? Number(req.query.categoryId) : null;

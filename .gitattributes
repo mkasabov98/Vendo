@@ -1,0 +1,3 @@
+# Normalize line endings: store LF in the repo and check out LF on every OS,
+# so editors on Windows do not show every file as modified.
+* text=auto eol=lf

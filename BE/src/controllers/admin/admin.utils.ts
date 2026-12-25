@@ -1,9 +1,3 @@
-import { UserRoles } from "../../enums/user-enums.enum";
-
-export const isAdmin = (user: { role: UserRoles }) => {
-    return user.role === UserRoles.Admin;
-};
-
 export function getStartDate(timeframe: string): Date | null {
     const ms: Record<string, number> = {
         "7d": 7 * 24 * 60 * 60 * 1000,

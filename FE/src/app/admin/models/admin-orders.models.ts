@@ -1,13 +1,16 @@
 export { OrderStatus, ORDER_STATUS_LABEL, ORDER_STATUS_SEVERITY } from "../../storefront/models/order.models";
 import { OrderStatus } from "../../storefront/models/order.models";
 
-export const ORDER_TRANSITIONS: Record<number, OrderStatus[]> = {
-    [OrderStatus.Paid]: [OrderStatus.Shipped, OrderStatus.Cancelled],
-    [OrderStatus.Shipped]: [OrderStatus.Delivered, OrderStatus.Cancelled],
-};
+// Which status changes are allowed is decided by the backend (ORDER_TRANSITION_RULES) and sent as
+// `allowedTransitions`; the UI no longer keeps its own copy of the rules.
 
-export function canTransitionTo(from: OrderStatus, to: OrderStatus): boolean {
-    return (ORDER_TRANSITIONS[from] ?? []).includes(to);
+export interface OrderStatusHistoryEntry {
+    fromStatus: OrderStatus | null;
+    toStatus: OrderStatus;
+    actorType: "admin" | "customer" | "system";
+    actorId: number | null;
+    reason: string | null;
+    createdAt: string;
 }
 
 export interface AdminOrderItem {
@@ -41,6 +44,8 @@ export interface AdminOrderDetail {
     shippingCountry: string;
     createdAt: string;
     items: AdminOrderItem[];
+    allowedTransitions: OrderStatus[];
+    statusHistory: OrderStatusHistoryEntry[];
 }
 
 export interface AdminOrdersResponse {

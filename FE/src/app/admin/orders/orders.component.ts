@@ -16,7 +16,7 @@ import { DrawerModule } from "primeng/drawer";
 import { DatePickerModule } from "primeng/datepicker";
 import { SkeletonModule } from "primeng/skeleton";
 import { AdminOrdersService, AdminOrdersParams } from "../services/admin-orders.service";
-import { AdminOrderDetail, AdminOrderListItem, canTransitionTo, OrderStatus, ORDER_STATUS_LABEL, ORDER_STATUS_SEVERITY } from "../models/admin-orders.models";
+import { AdminOrderDetail, AdminOrderListItem, OrderStatus, ORDER_STATUS_LABEL, ORDER_STATUS_SEVERITY } from "../models/admin-orders.models";
 import { ToastService } from "../../shared/services/toast.service";
 
 @Component({
@@ -172,13 +172,20 @@ export class OrdersComponent implements OnInit, OnDestroy {
         this.drawerVisible = true;
         this.detailLoading = true;
         this.selectedOrder = null;
+        this.loadDetail(order.id);
+    }
+
+    // (Re)loads the drawer's order: status, allowed actions and history come from the server.
+    private loadDetail(orderId: number) {
         this.ordersService
-            .getOrderDetail(order.id)
+            .getOrderDetail(orderId)
             .pipe(take(1))
             .subscribe({
                 next: (detail) => {
                     this.selectedOrder = detail;
                     this.detailLoading = false;
+                    const row = this.orders.find((o) => o.id === detail.id);
+                    if (row) row.status = detail.status;
                 },
                 error: () => {
                     this.detailLoading = false;
@@ -196,8 +203,7 @@ export class OrdersComponent implements OnInit, OnDestroy {
     }
 
     canTransitionTo(to: OrderStatus): boolean {
-        if (!this.selectedOrder) return false;
-        return canTransitionTo(this.selectedOrder.status, to);
+        return this.selectedOrder?.allowedTransitions?.includes(to) ?? false;
     }
 
     requestStatusChange(status: OrderStatus) {
@@ -217,18 +223,24 @@ export class OrdersComponent implements OnInit, OnDestroy {
             .updateOrderStatus(this.selectedOrder.id, this.pendingStatus)
             .pipe(take(1))
             .subscribe({
-                next: ({ status }) => {
-                    const row = this.orders.find((o) => o.id === this.selectedOrder!.id);
+                next: ({ id, status, allowedTransitions }) => {
+                    const row = this.orders.find((o) => o.id === id);
                     if (row) row.status = status;
                     this.selectedOrder!.status = status;
+                    this.selectedOrder!.allowedTransitions = allowedTransitions;
                     this.statusUpdateLoading = false;
                     this.showConfirm = false;
                     this.pendingStatus = null;
-                    this.toastService.show(`Order #${this.selectedOrder!.id} marked as ${ORDER_STATUS_LABEL[status]}`, "success");
+                    this.toastService.show(`Order #${id} marked as ${ORDER_STATUS_LABEL[status]}`, "success");
+                    this.loadDetail(id); // refresh the status history
                 },
-                error: () => {
+                error: (err) => {
                     this.statusUpdateLoading = false;
-                    this.toastService.show("Failed to update order status", "error");
+                    this.showConfirm = false;
+                    this.pendingStatus = null;
+                    this.toastService.show(err?.error?.message ?? "Failed to update order status", "error");
+                    // 409: someone else changed the order first — show its current state
+                    if (err?.status === 409 && this.selectedOrder) this.loadDetail(this.selectedOrder.id);
                 },
             });
     }
@@ -236,7 +248,7 @@ export class OrdersComponent implements OnInit, OnDestroy {
     get confirmMessage(): string {
         if (!this.selectedOrder || this.pendingStatus === null) return "";
         if (this.pendingStatus === OrderStatus.Cancelled) {
-            return `Cancel order #${this.selectedOrder.id}? A cancellation email will be sent to the customer.`;
+            return `Cancel order #${this.selectedOrder.id}? The payment will be refunded, the items returned to stock and a cancellation email sent to the customer.`;
         }
         const label = ORDER_STATUS_LABEL[this.pendingStatus];
         return `Mark order #${this.selectedOrder.id} as ${label}? A notification email will be sent to the customer.`;
@@ -244,6 +256,10 @@ export class OrdersComponent implements OnInit, OnDestroy {
 
     get confirmSeverity(): "danger" | undefined {
         return this.pendingStatus === OrderStatus.Cancelled ? "danger" : undefined;
+    }
+
+    historyLabel(status: OrderStatus | null): string {
+        return status === null ? "—" : ORDER_STATUS_LABEL[status];
     }
 
     getSubtotal(order: AdminOrderDetail): number {
