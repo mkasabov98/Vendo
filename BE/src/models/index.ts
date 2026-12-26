@@ -10,6 +10,9 @@ import { ProductCategory } from "./category.model";
 import { DiscountCode } from "./discountCode.model";
 import { Outbox } from "./outbox.model";
 import { OrderStatusHistory } from "./orderStatusHistory.model";
+import { Promotion } from "./promotion.model";
+import { DiscountRedemption } from "./discountRedemption.model";
+import { Banner } from "./banner.model";
 
 void Product;
 void User;
@@ -22,6 +25,9 @@ void Review;
 void ProductCategory;
 void DiscountCode;
 void Outbox;
+void Promotion;
+void DiscountRedemption;
+void Banner;
 
 CartProduct.belongsTo(Cart, { foreignKey: "cartId", onUpdate: "CASCADE" });
 Cart.hasMany(CartProduct, { foreignKey: "cartId", onDelete: "CASCADE" });
@@ -59,7 +65,9 @@ Order.hasMany(Review, { foreignKey: "orderId" });
 Product.belongsTo(ProductCategory, { foreignKey: "productCategoryId", as: "ProductCategory" });
 ProductCategory.hasMany(Product, { foreignKey: "productCategoryId", as: "Products" });
 
-DiscountCode.belongsTo(User, { foreignKey: "userId" });
+// Explicit CASCADE: userId is nullable (shared codes) and the default SET NULL rule would be re-added by
+// sync({ alter: true }) before the column becomes nullable, which MySQL/MariaDB reject.
+DiscountCode.belongsTo(User, { foreignKey: "userId", onDelete: "CASCADE" });
 User.hasMany(DiscountCode, { foreignKey: "userId", onDelete: "CASCADE" });
 
 Order.belongsTo(DiscountCode, { foreignKey: "discountCodeId", as: "DiscountCode" });
@@ -68,3 +76,20 @@ Cart.belongsTo(DiscountCode, { foreignKey: "discountCodeId", as: "CartDiscount" 
 
 OrderStatusHistory.belongsTo(Order, { foreignKey: "orderId", onDelete: "CASCADE" });
 Order.hasMany(OrderStatusHistory, { foreignKey: "orderId", as: "statusHistory" });
+
+// Promotions (see PROMOTIONS-PLAN.md). RESTRICT: a promotion with codes is archived, never deleted,
+// so usage history and order references stay intact.
+DiscountCode.belongsTo(Promotion, { foreignKey: "promotionId", as: "Promotion", onDelete: "RESTRICT" });
+Promotion.hasMany(DiscountCode, { foreignKey: "promotionId", as: "codes" });
+
+DiscountRedemption.belongsTo(Promotion, { foreignKey: "promotionId", onDelete: "RESTRICT" });
+Promotion.hasMany(DiscountRedemption, { foreignKey: "promotionId", as: "redemptions" });
+DiscountRedemption.belongsTo(DiscountCode, { foreignKey: "discountCodeId", onDelete: "CASCADE" });
+DiscountRedemption.belongsTo(Order, { foreignKey: "orderId", onDelete: "CASCADE" });
+Order.hasOne(DiscountRedemption, { foreignKey: "orderId", as: "redemption" });
+DiscountRedemption.belongsTo(User, { foreignKey: "userId", onDelete: "CASCADE" });
+
+// Banners (PROMOTIONS-PLAN.md Stage 7). Deleting a promotion (only possible if never used) or a
+// category unlinks the banner instead of blocking the delete.
+Banner.belongsTo(Promotion, { foreignKey: "promotionId", as: "Promotion", onDelete: "SET NULL" });
+Banner.belongsTo(ProductCategory, { foreignKey: "ctaCategoryId", as: "CtaCategory", onDelete: "SET NULL" });

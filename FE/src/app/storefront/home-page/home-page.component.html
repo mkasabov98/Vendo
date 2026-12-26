@@ -19,6 +19,11 @@
     <!-- Main content -->
     <main class="main-content">
 
+        <!-- Campaign banner (admin: Banners) -->
+        @if (bannerService.banner$ | async; as banner) {
+            <app-promo-banner [banner]="banner" variant="hero" class="home-hero" />
+        }
+
         <!-- Results bar -->
         <div class="results-bar">
             <span class="results-count">

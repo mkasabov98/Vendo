@@ -33,6 +33,10 @@
                 <i class="pi pi-map-marker"></i>
                 Saved Addresses
             </p-tab>
+            <p-tab value="discounts">
+                <i class="pi pi-ticket"></i>
+                My Discounts
+            </p-tab>
             <p-tab value="security">
                 <i class="pi pi-lock"></i>
                 Security
@@ -191,6 +195,11 @@
             </p-tabpanel>
 
             <!-- Security tab -->
+            <!-- My Discounts tab -->
+            <p-tabpanel value="discounts">
+                <app-my-discounts />
+            </p-tabpanel>
+
             <p-tabpanel value="security">
                 <div class="security-panel">
                     <h3 class="security-title">Change Password</h3>

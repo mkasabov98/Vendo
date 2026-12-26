@@ -1,0 +1,95 @@
+@if (discount && !guest) {
+    <div class="code-chip" [class.applied]="discount.applied" [class.pending]="!discount.applied" data-test="discount-chip">
+        <i class="pi" [class.pi-tag]="discount.applied" [class.pi-info-circle]="!discount.applied"></i>
+        <div class="code-chip-body">
+            <div class="code-chip-title">
+                <strong>{{ discount.code }}</strong>
+                <span class="code-chip-value">{{ valueLabel(discount) }}</span>
+                @if (discount.applied) {
+                    <span class="code-chip-savings">−{{ "$" + discount.savings.toFixed(2) }}</span>
+                }
+            </div>
+            @if (!discount.applied && discount.message) {
+                <span class="code-chip-note">{{ discount.message }}</span>
+            } @else if (discount.description) {
+                <span class="code-chip-note">{{ discount.description }}</span>
+            }
+        </div>
+        <p-button
+            label="Remove"
+            icon="pi pi-times"
+            severity="secondary"
+            [text]="true"
+            size="small"
+            ariaLabel="Remove discount code"
+            data-test="discount-remove"
+            [loading]="isRemoving"
+            (onClick)="remove()"
+        />
+    </div>
+}
+
+<div class="discount-row">
+    @if (guest) {
+        <input
+            pInputText
+            [(ngModel)]="codeInput"
+            [placeholder]="placeholder"
+            class="discount-input"
+            aria-label="Discount code"
+            data-test="discount-input"
+            (keydown.enter)="apply()"
+        />
+    } @else {
+        <!-- Type any code, or open the list of the customer's codes; picking one applies it -->
+        <p-autocomplete
+            [(ngModel)]="codeInput"
+            [suggestions]="suggestions"
+            (completeMethod)="filterCodes($event)"
+            (onSelect)="onPick($event)"
+            (keydown.enter)="apply()"
+            optionLabel="code"
+            [dropdown]="myCodes.length > 0"
+            [completeOnFocus]="myCodes.length > 0"
+            [showClear]="true"
+            [showEmptyMessage]="false"
+            [minQueryLength]="0"
+            [delay]="0"
+            [placeholder]="placeholder"
+            ariaLabel="Discount code"
+            class="discount-input"
+            styleClass="w-full"
+            inputStyleClass="w-full"
+            data-test="discount-input"
+        >
+            <ng-template #item let-d>
+                <div class="suggestion" data-test="discount-suggestion">
+                    <div class="suggestion-main">
+                        <code class="suggestion-code">{{ d.code }}</code>
+                        <span class="suggestion-value">{{ valueLabel(d) }}</span>
+                        @if (d.code === bestCode) {
+                            <p-tag value="Best value" severity="success" />
+                        }
+                    </div>
+                    @if (d.applied) {
+                        <span class="suggestion-effect ok">Saves {{ "$" + d.savings.toFixed(2) }} on this cart</span>
+                    } @else if (d.message) {
+                        <span class="suggestion-effect">{{ d.message }}</span>
+                    }
+                </div>
+            </ng-template>
+        </p-autocomplete>
+    }
+    <p-button
+        label="Apply"
+        severity="secondary"
+        [loading]="isApplying"
+        [disabled]="!typedCode || isApplying"
+        data-test="discount-apply"
+        (onClick)="apply()"
+    />
+</div>
+
+@if (feedback) {
+    <p-message [severity]="feedback.severity" size="small" variant="simple" data-test="discount-feedback">{{ feedback.text }}</p-message>
+}

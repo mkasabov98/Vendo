@@ -1,0 +1,73 @@
+@if (variant === "hero") {
+    <section
+        class="hero"
+        [class.preview]="preview"
+        [style.background]="gradient"
+        [style.--bn-text]="bg.text"
+        [style.--bn-subtext]="bg.subtext"
+        [style.--bn-btn-bg]="bg.buttonBg"
+        [style.--bn-btn-text]="bg.buttonText"
+        role="region"
+        aria-label="Current promotion"
+        data-test="banner-hero"
+    >
+        <div class="hero-text">
+            <h2 class="hero-headline">{{ banner.headline }}</h2>
+            @if (banner.subtext) {
+                <p class="hero-subtext">{{ banner.subtext }}</p>
+            }
+            @if (countdown) {
+                <p class="countdown" data-test="banner-countdown"><i class="pi pi-clock"></i> Ends in {{ countdown }}</p>
+            }
+        </div>
+        <div class="hero-actions">
+            @if (banner.code) {
+                <button type="button" class="code-chip" (click)="copy()" [attr.aria-label]="'Copy code ' + banner.code" data-test="banner-copy">
+                    <span class="code">{{ banner.code }}</span>
+                    <i class="pi" [class.pi-copy]="!copied" [class.pi-check]="copied"></i>
+                    <span class="chip-hint">{{ copied ? "Copied" : "Copy" }}</span>
+                </button>
+                <button type="button" class="btn primary" (click)="apply()" [disabled]="applying" data-test="banner-apply">
+                    @if (applying) {
+                        <i class="pi pi-spin pi-spinner"></i>
+                    }
+                    Apply to cart
+                </button>
+            }
+            @if (banner.cta) {
+                <button type="button" class="btn ghost" (click)="openCta()" data-test="banner-cta">{{ banner.cta.label }} <i class="pi pi-arrow-right"></i></button>
+            }
+        </div>
+        @if (!preview) {
+            <button type="button" class="close" (click)="close()" aria-label="Close banner" data-test="banner-close"><i class="pi pi-times"></i></button>
+        }
+    </section>
+} @else {
+    <div
+        class="slim"
+        [style.background]="gradient"
+        [style.--bn-text]="bg.text"
+        [style.--bn-subtext]="bg.subtext"
+        [style.--bn-btn-bg]="bg.buttonBg"
+        [style.--bn-btn-text]="bg.buttonText"
+        role="region"
+        aria-label="Current promotion"
+        data-test="banner-slim"
+    >
+        <div class="slim-content">
+            <span class="slim-headline">{{ banner.headline }}</span>
+            @if (banner.code) {
+                <button type="button" class="code-chip small" (click)="copy()" [attr.aria-label]="'Copy code ' + banner.code" data-test="banner-copy">
+                    <span class="code">{{ banner.code }}</span>
+                    <i class="pi" [class.pi-copy]="!copied" [class.pi-check]="copied"></i>
+                </button>
+            }
+            @if (countdown) {
+                <span class="slim-countdown" data-test="banner-countdown"><i class="pi pi-clock"></i> {{ countdown }}</span>
+            }
+        </div>
+        @if (!preview) {
+            <button type="button" class="close" (click)="close()" aria-label="Close banner" data-test="banner-close"><i class="pi pi-times"></i></button>
+        }
+    </div>
+}

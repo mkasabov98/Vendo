@@ -17,6 +17,7 @@ import { ForbiddenError } from "./errors/AppError";
 import { handleStripeWebhook } from "./controllers/storefront/order.controller";
 import { startStaleOrderReconciliation } from "./jobs/staleOrderReconciliation";
 import { startOutboxWorker } from "./services/outbox.service";
+import { initPromotions } from "./services/promotions/bootstrap";
 
 const app = express();
 
@@ -63,7 +64,8 @@ const startupPromise =
         : sequelize.authenticate();
 
 startupPromise
-    .then(() => {
+    .then(async () => {
+        await initPromotions(); // Welcome promotion + backfill of older codes/orders (idempotent)
         startStaleOrderReconciliation();
         startOutboxWorker(); // executes queued refunds, emails and admin alerts (with retries)
     })

@@ -38,9 +38,31 @@
     gap: 12px;
     text-align: center;
 
-    i {
+    > i {
         font-size: 3.5rem;
         color: var(--p-primary-300);
+    }
+
+    .guest-auth-buttons {
+        display: flex;
+        gap: 8px;
+        justify-content: center;
+    }
+
+    .guest-discount {
+        width: 100%;
+        max-width: 360px;
+        margin-top: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        text-align: left;
+
+        .guest-discount-label {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--p-surface-700);
+        }
     }
 
     h3 {
@@ -117,10 +139,16 @@
         background: var(--p-surface-100);
         border-bottom: 1px solid var(--p-surface-200);
 
-        i { font-size: 1.25rem; }
+        flex-wrap: wrap;
+
+        > i { font-size: 1.25rem; }
 
         h3 { font-size: 0.9rem; margin-bottom: 2px; }
         p  { font-size: 0.8rem; }
+
+        .guest-text { flex: 1; min-width: 0; }
+        .guest-auth-buttons { width: 100%; justify-content: stretch; > * { flex: 1; } }
+        .guest-discount { max-width: none; margin-top: 0; }
     }
 }
 

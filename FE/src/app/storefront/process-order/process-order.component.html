@@ -58,37 +58,8 @@
                 <label for="address">Delivery address</label>
             </p-floatlabel>
 
-            <!-- Discount code -->
-            @if (!appliedDiscount) {
-                <div class="discount-row">
-                    <input
-                        pInputText
-                        id="discountCode"
-                        [(ngModel)]="discountCodeInput"
-                        placeholder="Discount code"
-                        class="discount-input"
-                        (keydown.enter)="applyDiscountCode()"
-                    />
-                    <p-button
-                        label="Apply"
-                        severity="secondary"
-                        [loading]="isValidatingCode"
-                        [disabled]="!discountCodeInput.trim() || isValidatingCode"
-                        (onClick)="applyDiscountCode()"
-                    />
-                </div>
-                @if (discountError) {
-                    <p-message severity="error" size="small" variant="simple">{{ discountError }}</p-message>
-                }
-            } @else {
-                <div class="discount-applied">
-                    <div class="discount-applied-info">
-                        <i class="pi pi-tag"></i>
-                        <span><strong>{{ appliedDiscount.code }}</strong> — {{ appliedDiscount.percentage }}% off</span>
-                    </div>
-                    <p-button icon="pi pi-times" severity="secondary" [text]="true" size="small" (onClick)="removeDiscount()" />
-                </div>
-            }
+            <!-- Discount code (one per order; the better code wins) -->
+            <app-discount-box />
 
             <!-- Order summary -->
             @if (totals && totals.subtotal > 0) {
@@ -99,7 +70,7 @@
                     </div>
                     @if (totals.discount > 0) {
                         <div class="summary-row discount">
-                            <span>Discount ({{ totals.discountPercentage }}%)</span>
+                            <span>{{ summaryLabel(totals, discount) }}</span>
                             <span>-{{ "$" + totals.discount.toFixed(2) }}</span>
                         </div>
                     }
@@ -150,6 +121,12 @@
                     </div>
                 </div>
             </div>
+            @if (totals) {
+                <div class="pay-total" data-test="pay-total">
+                    <span>Total to pay</span>
+                    <strong>{{ "$" + totals.total.toFixed(2) }}</strong>
+                </div>
+            }
             <div id="card-element" class="card-element"></div>
             @if (cardError) {
                 <p-message severity="error" size="small" variant="simple">{{ cardError }}</p-message>

@@ -20,7 +20,7 @@ export const bulkUpdateCartSchema = z
     )
     .max(500);
 
-// POST /app/cart/validate-discount
+// POST /app/cart/discount (and the legacy /app/cart/validate-discount)
 export const validateDiscountSchema = z.strictObject({
     code: z.string().trim().min(1, "is required").max(255),
 });
@@ -28,6 +28,10 @@ export const validateDiscountSchema = z.strictObject({
 // POST /app/cart/create-payment-intent
 export const createPaymentIntentSchema = z.strictObject({
     addressId: id,
+    // The total the customer was shown, in cents. If the server computes a different amount
+    // (e.g. the promotion ended a second ago) the payment is refused with 409 TOTAL_CHANGED.
+    // Optional only for frontends from before promotions.
+    expectedTotalCents: z.number().int().min(0).optional(),
 });
 
 export const cartProductIdParams = idParams("productId");

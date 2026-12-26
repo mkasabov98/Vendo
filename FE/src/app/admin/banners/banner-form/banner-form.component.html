@@ -1,0 +1,179 @@
+<p-drawer
+    [(visible)]="visible"
+    position="right"
+    [modal]="true"
+    [dismissible]="true"
+    [showCloseIcon]="false"
+    [style]="{ width: '760px' }"
+    styleClass="banner-form-drawer"
+    (onHide)="onDrawerHide()"
+>
+    <ng-template #header>
+        <div class="drawer-header">
+            <span class="drawer-title">{{ title }}</span>
+            <p-button icon="pi pi-times" severity="secondary" [text]="true" [rounded]="true" size="small" ariaLabel="Close" (onClick)="requestClose()" />
+        </div>
+    </ng-template>
+
+    <div data-test="banner-form" class="banner-form">
+        <!-- Live preview -->
+        <section class="preview-panel">
+            <div class="preview-toolbar">
+                <span class="section-title">Preview</span>
+                <div class="preview-switches">
+                    <p-selectbutton [options]="variantOptions" optionLabel="label" optionValue="value" [(ngModel)]="previewVariant" [ngModelOptions]="{ standalone: true }" [allowEmpty]="false" size="small" data-test="bf-variant" />
+                    <p-selectbutton [options]="deviceOptions" optionValue="value" [(ngModel)]="previewDevice" [ngModelOptions]="{ standalone: true }" [allowEmpty]="false" size="small" data-test="bf-device">
+                        <ng-template #item let-o><i [class]="o.icon" [pTooltip]="o.label" tooltipPosition="top"></i></ng-template>
+                    </p-selectbutton>
+                </div>
+            </div>
+            <div class="preview-stage" [class.mobile]="previewDevice === 'mobile'" [class.slim]="previewVariant === 'slim'">
+                <div class="device" data-test="bf-preview">
+                    @if (preview && preview.headline) {
+                        <app-promo-banner [banner]="preview" [variant]="previewVariant" [preview]="true" />
+                    } @else {
+                        <div class="preview-empty">Type a headline to see the banner</div>
+                    }
+                </div>
+            </div>
+        </section>
+
+        <form [formGroup]="form" class="fields">
+            <div class="form-row">
+                <div class="form-field">
+                    <label for="bf-name">Internal name <span class="required">*</span></label>
+                    <input pInputText id="bf-name" formControlName="name" placeholder="e.g. Christmas 2026" class="full-width" />
+                    @if (fieldError("name"); as e) {
+                        <small class="field-error">{{ e }}</small>
+                    }
+                </div>
+                <div class="form-field">
+                    <label for="bf-promo">Promotion</label>
+                    <p-select inputId="bf-promo" [options]="promotionOptions" optionLabel="label" optionValue="value" formControlName="promotionId" placeholder="No promotion" [filter]="true" filterBy="label" appendTo="body" [style]="{ width: '100%' }" data-test="bf-promotion" />
+                    <small class="hint">Shared codes only. Shows the code, and the banner follows the promotion's dates.</small>
+                    @if (fieldError("promotionId") ?? previewErrorFor("promotionId"); as e) {
+                        <small class="field-error">{{ e }}</small>
+                    }
+                </div>
+            </div>
+
+            <div class="form-field">
+                <label for="bf-headline">Headline <span class="required">*</span></label>
+                <input
+                    #headlineInput
+                    pInputText
+                    id="bf-headline"
+                    formControlName="headline"
+                    placeholder="e.g. {value} orders of {minOrder}+ with {code}"
+                    class="full-width"
+                    (focus)="rememberField('headline')"
+                    data-test="bf-headline"
+                />
+                @if (fieldError("headline") ?? previewErrorFor("headline"); as e) {
+                    <small class="field-error">{{ e }}</small>
+                }
+            </div>
+            <div class="form-field">
+                <label for="bf-subtext">Subtext</label>
+                <input #subtextInput pInputText id="bf-subtext" formControlName="subtext" placeholder="e.g. Holiday sale — ends {endsAt}" class="full-width" (focus)="rememberField('subtext')" data-test="bf-subtext" />
+                @if (fieldError("subtext") ?? previewErrorFor("subtext"); as e) {
+                    <small class="field-error">{{ e }}</small>
+                }
+            </div>
+            <div class="placeholder-help">
+                <span class="hint">Insert a value from the promotion (kept up to date when the promotion changes):</span>
+                <div class="chips">
+                    @for (p of placeholders; track p.key) {
+                        <button type="button" class="ph-chip" (mousedown)="$event.preventDefault()" (click)="insert(p.key)" [pTooltip]="p.text" tooltipPosition="top" [attr.data-test]="'bf-ph-' + p.key">{{ p.key }}</button>
+                    }
+                </div>
+            </div>
+
+            <div class="form-field">
+                <label>Background</label>
+                <div class="swatches" role="radiogroup" aria-label="Background">
+                    @for (bg of backgrounds; track bg.key) {
+                        <button
+                            type="button"
+                            role="radio"
+                            class="swatch"
+                            [class.selected]="form.get('backgroundKey')?.value === bg.key"
+                            [attr.aria-checked]="form.get('backgroundKey')?.value === bg.key"
+                            [style.background]="'linear-gradient(120deg, ' + bg.stops.join(', ') + ')'"
+                            [style.color]="bg.text"
+                            (click)="form.get('backgroundKey')?.setValue(bg.key); form.get('backgroundKey')?.markAsDirty()"
+                            [attr.data-test]="'bf-bg-' + bg.key"
+                        >
+                            <span>Aa</span>
+                            <small>{{ bg.label }}</small>
+                        </button>
+                    }
+                </div>
+                <small class="hint">Every background is checked for readable text (WCAG AA).</small>
+            </div>
+
+            <div class="form-row">
+                <div class="form-field">
+                    <label for="bf-cta-cat">Button to a category</label>
+                    <p-select inputId="bf-cta-cat" [options]="categoryOptions" optionLabel="label" optionValue="value" formControlName="ctaCategoryId" placeholder="No button" [filter]="true" filterBy="label" appendTo="body" [style]="{ width: '100%' }" data-test="bf-cta-category" />
+                    @if (fieldError("ctaCategoryId"); as e) {
+                        <small class="field-error">{{ e }}</small>
+                    }
+                </div>
+                <div class="form-field">
+                    <label for="bf-cta-label">Button label</label>
+                    <input pInputText id="bf-cta-label" formControlName="ctaLabel" placeholder="e.g. Shop Electronics" class="full-width" data-test="bf-cta-label" />
+                    @if (fieldError("ctaLabel") ?? previewErrorFor("ctaLabel"); as e) {
+                        <small class="field-error">{{ e }}</small>
+                    }
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-field">
+                    <label for="bf-start">Starts</label>
+                    <p-datepicker inputId="bf-start" formControlName="startsAt" [showTime]="true" hourFormat="24" [showClear]="true" placeholder="With the promotion / now" appendTo="body" [style]="{ width: '100%' }" />
+                </div>
+                <div class="form-field">
+                    <label for="bf-end">Ends</label>
+                    <p-datepicker inputId="bf-end" formControlName="endsAt" [showTime]="true" hourFormat="24" [showClear]="true" placeholder="With the promotion / no end" appendTo="body" [style]="{ width: '100%' }" />
+                    @if (fieldError("endsAt") ?? previewErrorFor("endsAt"); as e) {
+                        <small class="field-error">{{ e }}</small>
+                    } @else if (form.errors?.["endBeforeStart"]) {
+                        <small class="field-error">Must be after the start</small>
+                    }
+                </div>
+            </div>
+            <small class="hint">Leave the dates empty to follow the linked promotion. If several banners could show at the same time, the one that started most recently wins.</small>
+
+            <div class="toggles">
+                <div class="toggle-row">
+                    <p-toggleswitch formControlName="showCountdown" inputId="bf-countdown" data-test="bf-countdown" />
+                    <label for="bf-countdown">Show a countdown to the end</label>
+                </div>
+                @if (fieldError("showCountdown") ?? previewErrorFor("showCountdown"); as e) {
+                    <small class="field-error">{{ e }}</small>
+                }
+                <div class="toggle-row">
+                    <p-toggleswitch formControlName="isEnabled" inputId="bf-enabled" />
+                    <label for="bf-enabled">Enabled</label>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <ng-template #footer>
+        <div class="drawer-footer">
+            <p-button label="Cancel" severity="secondary" [text]="true" (onClick)="requestClose()" />
+            <p-button [label]="editing ? 'Save changes' : 'Create banner'" icon="pi pi-check" [loading]="saving" (onClick)="submit()" data-test="bf-save" />
+        </div>
+    </ng-template>
+</p-drawer>
+
+<p-dialog [(visible)]="showDiscardConfirm" [modal]="true" [closable]="false" header="Discard changes?" [style]="{ width: '380px' }">
+    <p class="dialog-text">You have unsaved changes. Close without saving?</p>
+    <ng-template #footer>
+        <p-button label="Keep editing" severity="secondary" [text]="true" (onClick)="showDiscardConfirm = false" />
+        <p-button label="Discard" severity="danger" (onClick)="confirmDiscard()" />
+    </ng-template>
+</p-dialog>

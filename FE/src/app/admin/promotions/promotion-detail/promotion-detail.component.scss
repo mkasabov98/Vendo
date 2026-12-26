@@ -1,0 +1,354 @@
+.detail-wrapper {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.top-bar {
+    flex-shrink: 0;
+    padding: 16px 32px 18px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    background: var(--p-surface-50);
+    border-bottom: 1px solid var(--p-surface-200);
+}
+
+.title-block {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.back-link {
+    font-size: 0.82rem;
+    color: var(--p-text-muted-color);
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+
+    &:hover {
+        color: var(--p-primary-color);
+    }
+}
+
+.title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.page-title {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--p-surface-900);
+    margin: 0;
+    letter-spacing: -0.02em;
+}
+
+.subtitle {
+    font-size: 0.88rem;
+    color: var(--p-text-muted-color);
+}
+
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.detail-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px 32px 48px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+// ── KPIs ───────────────────────────────────────────────────────
+
+.kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.kpi-card {
+    background: var(--p-content-background);
+    border: 1px solid var(--p-surface-200);
+    border-radius: var(--p-border-radius-xl);
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.kpi-label {
+    font-size: 0.74rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--p-text-muted-color);
+}
+
+.kpi-value {
+    font-size: 1.45rem;
+    font-weight: 700;
+    color: var(--p-surface-900);
+    font-variant-numeric: tabular-nums;
+
+    small {
+        font-size: 0.8rem;
+        font-weight: 500;
+        color: var(--p-text-muted-color);
+    }
+}
+
+.kpi-sub {
+    font-size: 0.78rem;
+    color: var(--p-text-muted-color);
+
+    .up {
+        color: var(--p-green-700);
+        font-weight: 600;
+    }
+
+    .down {
+        color: var(--p-red-600);
+        font-weight: 600;
+    }
+}
+
+// ── Cards ──────────────────────────────────────────────────────
+
+.two-col {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 20px;
+}
+
+.card {
+    background: var(--p-content-background);
+    border: 1px solid var(--p-surface-200);
+    border-radius: var(--p-border-radius-xl);
+    padding: 18px 20px;
+    min-width: 0;
+}
+
+.card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.card-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--p-surface-900);
+}
+
+.card-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.code-search {
+    width: 200px;
+}
+
+.chip {
+    font-size: 0.75rem;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--p-surface-100);
+    color: var(--p-surface-600);
+}
+
+.terms {
+    display: grid;
+    grid-template-columns: 130px 1fr;
+    gap: 10px 14px;
+    margin: 0;
+    font-size: 0.88rem;
+
+    dt {
+        color: var(--p-text-muted-color);
+        font-weight: 500;
+    }
+
+    dd {
+        margin: 0;
+        color: var(--p-surface-800);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+}
+
+.code-badge {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--p-surface-100);
+    color: var(--p-surface-800);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.82rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+
+    &.muted {
+        color: var(--p-surface-600);
+    }
+
+    &.small {
+        font-size: 0.74rem;
+        padding: 2px 6px;
+    }
+}
+
+::ng-deep .inner-table {
+    th {
+        background: var(--p-surface-50) !important;
+        font-size: 0.74rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--p-text-muted-color);
+        padding: 8px 10px !important;
+    }
+
+    td {
+        padding: 8px 10px !important;
+        font-size: 0.86rem;
+    }
+}
+
+.numeric {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.bold {
+    font-weight: 600;
+}
+
+.muted {
+    color: var(--p-text-muted-color);
+}
+
+.small-note {
+    font-size: 0.74rem;
+    margin-left: 6px;
+}
+
+.empty-state,
+.empty-row {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 140px;
+    color: var(--p-text-muted-color);
+    font-size: 0.88rem;
+
+    i {
+        font-size: 1.8rem;
+    }
+}
+
+.empty-row {
+    display: table-cell;
+    text-align: center;
+    min-height: 0;
+    padding: 28px 0 !important;
+}
+
+.empty-card {
+    margin: 40px auto;
+    text-align: center;
+    color: var(--p-text-muted-color);
+
+    i {
+        font-size: 2.5rem;
+    }
+}
+
+// ── Dialogs ────────────────────────────────────────────────────
+
+.dialog-text {
+    margin: 0 0 12px;
+    line-height: 1.6;
+    color: var(--p-surface-700);
+    font-size: 0.9rem;
+}
+
+.customer-option {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    .muted {
+        font-size: 0.76rem;
+    }
+}
+
+.note {
+    margin: 12px 0 0;
+    font-size: 0.8rem;
+    color: var(--p-surface-600);
+    display: flex;
+    gap: 6px;
+    align-items: flex-start;
+}
+
+.issue-result {
+    font-size: 0.9rem;
+    color: var(--p-surface-700);
+
+    p {
+        margin: 0 0 6px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .ok {
+        color: var(--p-green-600);
+    }
+
+    ul {
+        margin: 0 0 12px;
+        padding-left: 22px;
+        max-height: 220px;
+        overflow-y: auto;
+    }
+}
+
+@media (max-width: 1200px) {
+    .kpi-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .two-col {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

@@ -5,6 +5,8 @@ export class AppError extends Error {
     constructor(
         public readonly status: number,
         message: string,
+        // Extra client-safe fields added to the response body, e.g. { code: "MIN_SUBTOTAL", missingCents: 1240 }
+        public readonly details?: Record<string, unknown>,
     ) {
         super(message);
         this.name = new.target.name;
@@ -12,8 +14,8 @@ export class AppError extends Error {
 }
 
 export class BadRequestError extends AppError {
-    constructor(message = "Bad request") {
-        super(400, message);
+    constructor(message = "Bad request", details?: Record<string, unknown>) {
+        super(400, message, details);
     }
 }
 
@@ -36,7 +38,7 @@ export class NotFoundError extends AppError {
 }
 
 export class ConflictError extends AppError {
-    constructor(message = "Conflict") {
-        super(409, message);
+    constructor(message = "Conflict", details?: Record<string, unknown>) {
+        super(409, message, details);
     }
 }

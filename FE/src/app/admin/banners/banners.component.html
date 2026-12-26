@@ -1,0 +1,96 @@
+<div class="banners-wrapper">
+    <div class="top-bar">
+        <h1 class="page-title">Banners</h1>
+        <p-button label="New banner" icon="pi pi-plus" size="small" (onClick)="openCreate()" data-test="new-banner" />
+    </div>
+
+    <div class="content">
+        <div class="explainer">
+            <i class="pi pi-info-circle"></i>
+            <span>
+                The storefront shows <strong>one</strong> banner at a time — large on the home page, as a slim bar on the other pages. If several banners could
+                show at the same moment, the one that started most recently wins.
+                @if (live) {
+                    Live now: <strong>{{ live.name }}</strong>.
+                } @else if (!loading) {
+                    No banner is live right now.
+                }
+            </span>
+        </div>
+
+        @if (loading && !banners.length) {
+            @for (_ of [1, 2]; track $index) {
+                <p-skeleton height="150px" borderRadius="12px" />
+            }
+        } @else if (!banners.length) {
+            <div class="empty">
+                <i class="pi pi-megaphone"></i>
+                <p>No banners yet</p>
+                <p-button label="Create the first banner" icon="pi pi-plus" (onClick)="openCreate()" />
+            </div>
+        } @else {
+            @for (b of banners; track b.id) {
+                <div class="banner-card" [class.is-live]="b.status === 'live'" data-test="banner-card">
+                    <div class="card-preview">
+                        <app-promo-banner [banner]="b.rendered" variant="slim" [preview]="true" />
+                    </div>
+                    <div class="card-body">
+                        <div class="card-main">
+                            <div class="title-row">
+                                <span class="banner-name">{{ b.name }}</span>
+                                <p-tag [value]="statusText(b)" [severity]="statusSev(b)" data-test="banner-status" />
+                            </div>
+                            <div class="meta">
+                                <span><i class="pi pi-ticket"></i>
+                                    @if (b.promotion) {
+                                        <a [routerLink]="['/admin/promotions', b.promotion.id]">{{ b.promotion.name }}</a>
+                                        @if (b.promotion.code) {
+                                            <code>{{ b.promotion.code }}</code>
+                                        }
+                                    } @else {
+                                        No promotion
+                                    }
+                                </span>
+                                <span><i class="pi pi-calendar"></i>
+                                    {{ b.effectiveStartsAt ? (b.effectiveStartsAt | date: "MMM d, y, HH:mm") : "Now" }} →
+                                    {{ b.effectiveEndsAt ? (b.effectiveEndsAt | date: "MMM d, y, HH:mm") : "no end" }}
+                                    @if (!b.startsAt && !b.endsAt && b.promotion) {
+                                        <span class="muted">(follows the promotion)</span>
+                                    }
+                                </span>
+                                <span><i class="pi pi-palette"></i> {{ bgLabel(b.backgroundKey) }}</span>
+                                @if (b.ctaLabel) {
+                                    <span><i class="pi pi-external-link"></i> {{ b.ctaLabel }} → {{ b.ctaCategoryName }}</span>
+                                }
+                                @if (b.showCountdown) {
+                                    <span><i class="pi pi-clock"></i> Countdown</span>
+                                }
+                            </div>
+                            @if (b.overlapsWith.length) {
+                                <div class="overlap" data-test="banner-overlap">
+                                    <i class="pi pi-exclamation-triangle"></i>
+                                    Overlaps with {{ overlapNames(b) }} — only the one that started most recently is shown.
+                                </div>
+                            }
+                        </div>
+                        <div class="card-actions">
+                            <p-toggleswitch [ngModel]="b.isEnabled" (ngModelChange)="toggleEnabled(b, $event)" [pTooltip]="b.isEnabled ? 'Enabled' : 'Disabled'" tooltipPosition="top" data-test="banner-enabled" />
+                            <p-button icon="pi pi-pencil" severity="secondary" [text]="true" [rounded]="true" pTooltip="Edit" tooltipPosition="top" (onClick)="openEdit(b)" data-test="banner-edit" />
+                            <p-button icon="pi pi-trash" severity="danger" [text]="true" [rounded]="true" pTooltip="Delete" tooltipPosition="top" (onClick)="toDelete = b" data-test="banner-delete" />
+                        </div>
+                    </div>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+<p-dialog [visible]="!!toDelete" [modal]="true" [closable]="false" header="Delete banner?" [style]="{ width: '400px' }">
+    <p class="dialog-text">"{{ toDelete?.name }}" will be removed{{ toDelete?.status === "live" ? " from the storefront" : "" }}. The linked promotion is not affected.</p>
+    <ng-template #footer>
+        <p-button label="Cancel" severity="secondary" [text]="true" (onClick)="toDelete = null" />
+        <p-button label="Delete" severity="danger" [loading]="deleting" (onClick)="confirmDelete()" data-test="confirm-delete" />
+    </ng-template>
+</p-dialog>
+
+<app-banner-form (saved)="load()" />

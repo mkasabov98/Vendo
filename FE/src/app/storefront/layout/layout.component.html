@@ -1,2 +1,7 @@
 <app-navigation-bar></app-navigation-bar>
+@if (!isHome) {
+    @if (bannerService.banner$ | async; as banner) {
+        <app-promo-banner [banner]="banner" variant="slim" />
+    }
+}
 <router-outlet>

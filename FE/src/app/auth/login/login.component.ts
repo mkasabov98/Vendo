@@ -8,7 +8,7 @@ import { ToastService } from "../../shared/services/toast.service";
 import { AuthService } from "../services/auth.service";
 import { FloatLabel } from "primeng/floatlabel";
 import { InputTextModule } from "primeng/inputtext";
-import { concatMap, of, Subject, take, takeUntil, tap } from "rxjs";
+import { concatMap, map, of, Subject, take, takeUntil, tap } from "rxjs";
 import { PasswordModule } from "primeng/password";
 import { CartService } from "../../storefront/services/cart.service";
 import { UserRoles } from "../models/auth.models";
@@ -77,18 +77,35 @@ export class LoginComponent implements OnInit, OnDestroy {
                 }),
                 concatMap((res) => {
                     // Admins have no cart: their guest cart stays in localStorage untouched.
-                    if (res.role !== UserRoles.User) return of(null);
+                    if (res.role !== UserRoles.User) {
+                        this.cartService.discardPendingCode();
+                        return of(null);
+                    }
 
                     // The guest cart is only removed once the server has merged it. A failed merge
                     // is not a failed login: keep the guest cart and retry on the next app start.
+                    // Then a discount code entered as a guest (if any) is applied to the merged cart.
+                    // Both results go into one toast (a new toast replaces the previous one).
                     return this.cartService.mergeGuestCart().pipe(
-                        tap((merge) => {
+                        concatMap((merge) => this.cartService.applyPendingCode().pipe(map((code) => ({ merge, code })))),
+                        tap(({ merge, code }) => {
+                            const parts: string[] = [];
+                            let severity: "info" | "warn" | "success" = "info";
                             if (merge === "failed") {
-                                this.toastService.show("We couldn't move your saved cart yet. We'll try again automatically.", "info");
+                                parts.push("We couldn't move your saved cart yet. We'll try again automatically.");
                             } else if (merge) {
-                                const partial = merge.adjusted.length > 0 || merge.skipped.length > 0;
-                                this.toastService.show(merge.message, partial ? "warn" : "info");
+                                parts.push(merge.message);
+                                if (merge.adjusted.length > 0 || merge.skipped.length > 0) severity = "warn";
                             }
+                            if (code && "error" in code) {
+                                parts.push(code.error);
+                                severity = "warn";
+                            } else if (code) {
+                                const d = code.discount;
+                                parts.push(d?.applied ? `${d.code} applied: you save $${d.savings.toFixed(2)}.` : code.message);
+                                if (d?.applied && severity === "info") severity = "success";
+                            }
+                            if (parts.length) this.toastService.show(parts.join(" "), severity);
                         }),
                         concatMap(() => this.cartService.getCartProducts())
                     );
@@ -101,6 +118,7 @@ export class LoginComponent implements OnInit, OnDestroy {
                             res.items.reduce((acc, curr) => acc + curr.quantity!, 0)
                         );
                         this.cartService.setTotals(res.totals);
+                        this.cartService.discountSubject$.next(res.discount ?? null);
                         this.cartService.cartSynced$.next(res);
                     }
                     this.isLoading = false;

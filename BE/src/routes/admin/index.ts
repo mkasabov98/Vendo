@@ -10,6 +10,8 @@ import categoriesRouter from "./admin-categories.routes";
 import analyticsRouter from "./admin-analytics.routes";
 import dashboardRouter from "./admin-dashboard.routes";
 import usersRouter from "./admin-users.routes";
+import promotionsRouter from "./admin-promotions.routes";
+import bannersRouter from "./admin-banners.routes";
 
 const router = Router();
 
@@ -23,5 +25,7 @@ router.use("/categories", categoriesRouter);
 router.use("/analytics", analyticsRouter);
 router.use("/dashboard", dashboardRouter);
 router.use("/users", usersRouter);
+router.use("/promotions", promotionsRouter);
+router.use("/banners", bannersRouter);
 
 export default router;

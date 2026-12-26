@@ -4,11 +4,13 @@
     "main": "index.js",
     "type": "commonjs",
     "scripts": {
-        "test": "echo \"Error: no test specified\" && exit 1",
+        "test": "vitest run",
         "build": "tsc",
         "start": "node dist/server.js",
         "dev": "set NODE_ENV=dev && nodemon src/server.ts",
-        "seed": "ts-node src/seed.ts"
+        "seed": "ts-node src/seed.ts",
+        "promo:backfill": "ts-node src/scripts/promo-backfill.ts",
+        "test:watch": "vitest"
     },
     "keywords": [],
     "author": "",
@@ -42,6 +44,7 @@
         "jiti": "^2.6.1",
         "ts-node": "^10.9.2",
         "typescript": "^5.9.3",
-        "typescript-eslint": "^8.47.0"
+        "typescript-eslint": "^8.47.0",
+        "vitest": "^5.1.2"
     }
 }

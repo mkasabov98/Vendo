@@ -6,7 +6,7 @@ import { OrderStatusHistory } from "../models/orderStatusHistory.model";
 import { Product } from "../models/product.model";
 import { Cart } from "../models/cart.model";
 import { CartProduct } from "../models/cartProduct.model";
-import { DiscountCode } from "../models/discountCode.model";
+import { consumeRedemption, releaseRedemption } from "./promotions/promotion.service";
 import { OrderActorType, OrderStatuses, canTransition } from "../enums/order-enums.enum";
 import { ConflictError, NotFoundError } from "../errors/AppError";
 import { enqueue, kickOutbox } from "./outbox.service";
@@ -86,9 +86,9 @@ async function applySideEffects(order: Order, from: OrderStatuses, to: OrderStat
         }
     }
 
-    if (from === OrderStatuses.Pending && order.discountCodeId) {
-        // The order never completed: the customer gets their discount code back.
-        await DiscountCode.update({ used: false, orderId: null }, { where: { id: order.discountCodeId }, transaction: t });
+    if (from === OrderStatuses.Pending) {
+        // The order never completed: the customer gets the discount code use back.
+        await releaseRedemption(order.id, t);
     }
 
     if (paymentCaptured) {
@@ -155,9 +155,7 @@ export async function fulfilOrder(paymentIntentId: string, source: "webhook" | "
             await userCart.update({ discountCodeId: null }, { transaction: t });
         }
 
-        if (order.discountCodeId) {
-            await DiscountCode.update({ used: true, orderId: order.id }, { where: { id: order.discountCodeId }, transaction: t });
-        }
+        await consumeRedemption(order.id, t); // no-op for orders without a discount code
 
         await enqueue("email.order_confirmation", { orderId: order.id }, { dedupeKey: `email-order-${order.id}-confirmation`, transaction: t });
         console.log(`Order ${order.id} fulfilled for user ${order.userId} via ${source} — payment intent ${paymentIntentId}`);

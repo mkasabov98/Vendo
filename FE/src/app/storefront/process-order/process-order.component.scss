@@ -226,3 +226,17 @@
         }
     }
 }
+
+.pay-total {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 10px 12px;
+    border: 1px solid var(--p-surface-200);
+    border-radius: var(--p-border-radius-lg);
+    font-size: 0.95rem;
+
+    strong {
+        font-size: 1.1rem;
+    }
+}

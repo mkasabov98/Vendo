@@ -11,10 +11,13 @@ import { Cart } from "./models/cart.model";
 import { CartProduct } from "./models/cartProduct.model";
 import { Address } from "./models/address.model";
 import { DiscountCode } from "./models/discountCode.model";
+import { Promotion } from "./models/promotion.model";
+import { Banner } from "./models/banner.model";
+import { ensureSystemPromotions } from "./services/promotions/bootstrap";
+import { issuePersonalCode } from "./services/promotions/codes";
 import { UserRoles } from "./enums/user-enums.enum";
 import { OrderStatuses } from "./enums/order-enums.enum";
 import { QueryTypes } from "sequelize";
-import crypto from "crypto";
 import { assertSeedAllowed } from "./seed-guard";
 
 const fp = (supplyPrice: number, margin: number) => supplyPrice + supplyPrice * (margin / 100);
@@ -3935,19 +3938,68 @@ async function seed() {
     ]);
     console.log("Carts seeded.");
 
-    // ── Discount Codes ─────────────────────────────────────────────────────
-    const discountExpiry = new Date();
-    discountExpiry.setDate(discountExpiry.getDate() + 30);
+    // ── Promotions & discount codes ────────────────────────────────────────
+    // Built-in Welcome promotion (personal codes) + demo promotions covering the statuses/types.
+    const welcomePromotion = await ensureSystemPromotions();
     const allDiscountUsers = [userUser, alice, bob, carol, dave, eve, frank, grace, henry, ivan, jane, kate];
-    const discountCodes = await DiscountCode.bulkCreate(
-        allDiscountUsers.map((u) => ({
-            code: "WELCOME-" + crypto.randomBytes(4).toString("hex").toUpperCase(),
-            userId: u.id,
-            discountPercentage: 10,
-            expirationDate: discountExpiry,
-        })),
-    );
-    console.log("Discount codes seeded.");
+    const discountCodes = [];
+    for (const u of allDiscountUsers) discountCodes.push(await issuePersonalCode(welcomePromotion, u.id));
+
+    const days = (n: number) => new Date(Date.now() + n * 24 * 60 * 60 * 1000);
+    const demoPromotions = [
+        {
+            promotion: {
+                name: "Holiday sale", description: "$20 off orders of $100 or more",
+                codeKind: "shared" as const, discountType: "fixed" as const, amountOffCents: 2000, minSubtotalCents: 10000,
+                totalLimit: 500, startsAt: days(-3), endsAt: days(14), showInMyDiscounts: true, publishedAt: days(-3),
+            },
+            code: "HOLIDAY20",
+        },
+        {
+            promotion: {
+                name: "Bundle deal", description: "10% off when you buy 3 or more items",
+                codeKind: "shared" as const, discountType: "percent" as const, percentBp: 1000, minItems: 3, publishedAt: days(-10),
+            },
+            code: "BUNDLE10",
+        },
+        {
+            promotion: {
+                name: "Spring sale", description: "15% off everything (up to $40)",
+                codeKind: "shared" as const, discountType: "percent" as const, percentBp: 1500, maxDiscountCents: 4000,
+                startsAt: days(60), endsAt: days(74), publishedAt: days(-1),
+            },
+            code: "SPRING15",
+        },
+        {
+            promotion: {
+                name: "We miss you (draft)", description: "20% off your next order",
+                codeKind: "personal" as const, codePrefix: "COMEBACK-", discountType: "percent" as const, percentBp: 2000,
+                audience: "inactive" as const, audienceDays: 90, validityDays: 14,
+            },
+            code: null,
+        },
+    ];
+    const createdPromotions: Record<string, Promotion> = {};
+    for (const demo of demoPromotions) {
+        const promotion = await Promotion.create(demo.promotion);
+        createdPromotions[demo.promotion.name] = promotion;
+        if (demo.code) await DiscountCode.create({ code: demo.code, promotionId: promotion.id });
+    }
+    console.log("Promotions and discount codes seeded.");
+
+    // ── Campaign banner ────────────────────────────────────────────────────
+    // Texts use placeholders filled from the linked promotion; dates and countdown follow the promotion.
+    await Banner.create({
+        name: "Holiday sale banner",
+        headline: "{value} orders of {minOrder}+ with {code}",
+        subtext: "Holiday sale — ends {endsAt}",
+        backgroundKey: "christmas",
+        promotionId: createdPromotions["Holiday sale"].id,
+        ctaLabel: "Shop Electronics",
+        ctaCategoryId: electronics.id,
+        showCountdown: true,
+    });
+    console.log("Banner seeded.");
 
     // ── Backdate all records ───────────────────────────────────────────────
     console.log("Backdating records across 2 years…");
@@ -4034,6 +4086,10 @@ async function seed() {
     console.log(`Total users:  ${users.length + regUsers.length}`);
     console.log(`\nDiscount codes (10% off, 30 days):`);
     discountCodes.forEach((c, i) => console.log(`  ${allDiscountUsers[i].email} → ${c.code}`));
+    console.log("\n  Demo promotion codes (shared):");
+    console.log("  HOLIDAY20 → $20 off orders of $100+ (active, 14 days)");
+    console.log("  BUNDLE10  → 10% off 3+ items (active, no end)");
+    console.log("  SPRING15  → 15% off up to $40 (scheduled, starts in 60 days)");
 
     await sequelize.close();
 }

@@ -1,0 +1,287 @@
+// Sized by its own width (container queries), not the window: the admin's mobile preview behaves like a phone.
+:host {
+    display: block;
+    container-type: inline-size;
+}
+
+// Subtle dot pattern on top of the preset gradient (purely decorative, low alpha keeps text contrast)
+%pattern {
+    position: relative;
+    overflow: hidden;
+
+    &::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(rgba(255, 255, 255, 0.12) 1.2px, transparent 1.3px);
+        background-size: 18px 18px;
+        pointer-events: none;
+    }
+
+    > * {
+        position: relative;
+    }
+}
+
+// ── Hero ───────────────────────────────────────────────────────
+
+.hero {
+    @extend %pattern;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px 28px;
+    padding: 26px 56px 26px 32px;
+    border-radius: 16px;
+    color: var(--bn-text);
+    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.12);
+}
+
+.hero-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.hero-headline {
+    margin: 0;
+    font-size: 1.65rem;
+    line-height: 1.2;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--bn-text);
+    overflow-wrap: anywhere;
+}
+
+.hero-subtext {
+    margin: 0;
+    font-size: 1rem;
+    color: var(--bn-subtext);
+}
+
+.countdown {
+    margin: 4px 0 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--bn-text);
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.hero-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    flex-shrink: 0;
+}
+
+.code-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px;
+    border: 2px dashed var(--bn-text);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--bn-text);
+    font: inherit;
+    cursor: pointer;
+
+    .code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 1rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+    }
+
+    .chip-hint {
+        font-size: 0.8rem;
+        font-weight: 600;
+    }
+
+    &:hover {
+        background: rgba(255, 255, 255, 0.16);
+    }
+
+    &.small {
+        padding: 2px 8px;
+        border-width: 1.5px;
+        border-radius: 6px;
+        gap: 6px;
+
+        .code {
+            font-size: 0.82rem;
+        }
+
+        i {
+            font-size: 0.75rem;
+        }
+    }
+}
+
+.btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 18px;
+    border-radius: 10px;
+    font: inherit;
+    font-weight: 700;
+    font-size: 0.92rem;
+    cursor: pointer;
+    border: 2px solid transparent;
+    white-space: nowrap;
+
+    &.primary {
+        background: var(--bn-btn-bg);
+        color: var(--bn-btn-text);
+    }
+
+    &.ghost {
+        background: transparent;
+        color: var(--bn-text);
+        border-color: var(--bn-text);
+    }
+
+    &:disabled {
+        opacity: 0.7;
+        cursor: progress;
+    }
+
+    &:hover:not(:disabled) {
+        filter: brightness(0.95);
+    }
+}
+
+.close {
+    position: absolute !important;
+    top: 10px;
+    right: 10px;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.14);
+    color: var(--bn-text);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    &:hover {
+        background: rgba(255, 255, 255, 0.26);
+    }
+}
+
+button:focus-visible {
+    outline: 3px solid var(--bn-text);
+    outline-offset: 2px;
+}
+
+.preview {
+    .code-chip,
+    .btn {
+        cursor: default;
+    }
+}
+
+// ── Slim bar ───────────────────────────────────────────────────
+
+.slim {
+    @extend %pattern;
+    color: var(--bn-text);
+    padding: 8px 48px;
+    min-height: 42px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    .close {
+        top: 50%;
+        transform: translateY(-50%);
+        width: 28px;
+        height: 28px;
+        right: 10px;
+    }
+}
+
+.slim-content {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    font-size: 0.88rem;
+    text-align: center;
+}
+
+.slim-headline {
+    font-weight: 700;
+}
+
+.slim-countdown {
+    color: var(--bn-subtext);
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.82rem;
+}
+
+// ── Narrow (phones, and the admin's mobile preview) ────────────
+
+@container (max-width: 640px) {
+    .hero {
+        flex-direction: column;
+        align-items: flex-start;
+        padding: 22px 20px 20px;
+        border-radius: 14px;
+    }
+
+    .hero-text {
+        padding-right: 28px; // room for the close button
+    }
+
+    .hero-headline {
+        font-size: 1.3rem;
+    }
+
+    .hero-subtext {
+        font-size: 0.9rem;
+    }
+
+    .hero-actions {
+        width: 100%;
+
+        .code-chip {
+            flex: 1 1 100%;
+            justify-content: center;
+        }
+
+        .btn {
+            flex: 1 1 0;
+            justify-content: center;
+        }
+    }
+}
+
+@container (max-width: 480px) {
+    .slim {
+        padding: 7px 40px 7px 14px;
+        justify-content: flex-start;
+    }
+
+    .slim-content {
+        justify-content: flex-start;
+        text-align: left;
+        font-size: 0.82rem;
+    }
+
+    .slim-countdown {
+        display: none;
+    }
+}

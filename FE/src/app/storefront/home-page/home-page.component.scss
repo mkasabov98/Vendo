@@ -43,6 +43,11 @@
     padding: 0 1.25rem 1.5rem;
 }
 
+.home-hero {
+    flex-shrink: 0;
+    margin-top: 1rem;
+}
+
 // ── Results bar ────────────────────────────────────────────────
 
 .results-bar {

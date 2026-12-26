@@ -4,6 +4,10 @@
 //
 // All arithmetic is done in integer cents. Prices are DECIMAL(10,2) (strings from mysql2),
 // so converting them to cents is exact after rounding away float noise.
+// The discount amount comes from the discount engine (services/promotions/discountEngine.ts).
+// Eligibility is decided by the caller: pass `null` when no code applies.
+
+import { DiscountTerms, discountAmountCents } from "./promotions/discountEngine";
 
 export interface CartLine {
     price: number | string; // unit price, e.g. "69.75"
@@ -15,27 +19,29 @@ export interface CartTotals {
     subtotalCents: number;
     discountCents: number;
     totalCents: number;
-    discountPercentage: number | null;
+    discountPercentage: number | null; // percent codes only (shown as "Discount (10%)")
 }
 
 export const toCents = (amount: number | string): number => Math.round(Number(amount) * 100);
 export const fromCents = (cents: number): number => cents / 100;
 
-export function computeCartTotals(lines: CartLine[], discountPercentage: number | string | null): CartTotals {
-    const subtotalCents = lines
-        .filter((l) => l.isActive !== false)
-        .reduce((sum, l) => sum + toCents(l.price) * l.quantity, 0);
+const activeLines = (lines: CartLine[]) => lines.filter((l) => l.isActive !== false);
 
-    const pct = discountPercentage === null ? null : Number(discountPercentage);
-    // Discount rounded once per order, half-up, with integer math only:
-    // percentage in basis points (10% -> 1000), cents * bp / 10000, + 5000 to round half-up.
-    const discountCents = pct ? Math.floor((subtotalCents * Math.round(pct * 100) + 5000) / 10000) : 0;
+export const cartSubtotalCents = (lines: CartLine[]): number =>
+    activeLines(lines).reduce((sum, l) => sum + toCents(l.price) * l.quantity, 0);
+
+// Units of active lines, for "minimum N items" promotions.
+export const cartItemCount = (lines: CartLine[]): number => activeLines(lines).reduce((sum, l) => sum + l.quantity, 0);
+
+export function computeCartTotals(lines: CartLine[], discount: DiscountTerms | null): CartTotals {
+    const subtotalCents = cartSubtotalCents(lines);
+    const discountCents = discount ? discountAmountCents(discount, subtotalCents) : 0;
 
     return {
         subtotalCents,
         discountCents,
         totalCents: subtotalCents - discountCents,
-        discountPercentage: pct || null,
+        discountPercentage: discount?.type === "percent" && discount.percentBp ? discount.percentBp / 100 : null,
     };
 }
 

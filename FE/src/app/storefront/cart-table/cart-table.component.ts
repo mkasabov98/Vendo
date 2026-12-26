@@ -11,8 +11,9 @@ import { ConfirmDialogModule } from "primeng/confirmdialog";
 import { DrawerModule } from "primeng/drawer";
 import { ConfirmationService } from "primeng/api";
 import { ButtonModule } from "primeng/button";
-import { cartProduct, cartTotals } from "../models/cart.models";
+import { cartDiscount, cartProduct, cartTotals } from "../models/cart.models";
 import { guestCartTotals } from "../services/guest-cart-totals";
+import { discountSummaryLabel } from "../../shared/utils/discount.utils";
 import { ProductsService } from "../services/products.service";
 import { TagModule } from "primeng/tag";
 import { TooltipModule } from "primeng/tooltip";
@@ -31,7 +32,8 @@ export class CartTableComponent implements OnInit, OnDestroy {
     private destroy$ = new Subject<void>();
 
     public products: cartProduct[] = [];
-    public discount: { code: string; percentage: number } | null = null;
+    public discount: cartDiscount | null = null;
+    public readonly summaryLabel = discountSummaryLabel;
 
     public loggedUser: loggedUser = NO_USER;
     public readonly NO_USER = NO_USER;

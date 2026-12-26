@@ -1,0 +1,90 @@
+@if (isLoading) {
+    <div class="discount-grid">
+        @for (i of [1, 2]; track i) {
+            <p-skeleton height="150px" borderRadius="12px" />
+        }
+    </div>
+} @else if (loadFailed) {
+    <div class="empty-state">
+        <i class="pi pi-exclamation-circle"></i>
+        <p>We couldn't load your discounts.</p>
+        <p-button label="Try again" severity="secondary" (onClick)="load()" />
+    </div>
+} @else {
+    @if (!available.length) {
+        <div class="empty-state">
+            <i class="pi pi-ticket"></i>
+            <p>No discount codes available right now</p>
+        </div>
+    } @else {
+        <div class="discount-grid">
+            @for (d of available; track d.code) {
+                <div class="discount-card" [class.upcoming]="d.status === 'upcoming'" data-test="my-discount-card">
+                    <div class="discount-card-top">
+                        <span class="discount-value">{{ valueLabel(d) }}</span>
+                        @if (d.inCart) {
+                            <p-tag value="In your cart" severity="success" />
+                        } @else if (d.status === "upcoming") {
+                            <p-tag [value]="statusLabel[d.status]" [severity]="statusSeverity[d.status]" />
+                        }
+                    </div>
+                    @if (d.description) {
+                        <p class="discount-description">{{ d.description }}</p>
+                    }
+                    <div class="discount-meta">
+                        @for (c of conditions(d); track c) {
+                            <span><i class="pi pi-check-circle"></i>{{ c }}</span>
+                        }
+                        @if (d.status === "upcoming" && d.startsAt) {
+                            <span><i class="pi pi-calendar"></i>Starts {{ d.startsAt | date: "MMM d, y" }}</span>
+                        } @else if (expiry(d.expiresAt); as exp) {
+                            <span><i class="pi pi-clock"></i>{{ exp }}</span>
+                        }
+                    </div>
+                    @if (d.status === "available" && !d.applied && d.message && d.inCart) {
+                        <p class="discount-hint">{{ d.message }}</p>
+                    }
+                    <div class="discount-card-bottom">
+                        <code class="discount-code">{{ d.code }}</code>
+                        <div class="discount-actions">
+                            <p-button icon="pi pi-copy" severity="secondary" [text]="true" ariaLabel="Copy code" (onClick)="copy(d.code)" />
+                            @if (d.status === "available" && !d.inCart) {
+                                <p-button
+                                    label="Apply to cart"
+                                    size="small"
+                                    [loading]="applyingCode === d.code"
+                                    [disabled]="!!applyingCode"
+                                    (onClick)="applyToCart(d)"
+                                />
+                            } @else if (d.inCart) {
+                                <p-button label="Go to cart" size="small" severity="secondary" routerLink="/vendo/cart" />
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    @if (history.length) {
+        <h4 class="history-title">History</h4>
+        <div class="history-list">
+            @for (d of history; track d.code) {
+                <div class="history-row" data-test="my-discount-history">
+                    <code class="discount-code">{{ d.code }}</code>
+                    <span class="history-desc">{{ d.description ?? valueLabel(d) }}</span>
+                    <span class="history-when">
+                        @if (d.status === "used" && d.usedAt) {
+                            Used on {{ d.usedAt | date: "MMM d, y" }}
+                        } @else if (d.status === "expired" && d.expiresAt) {
+                            Expired on {{ d.expiresAt | date: "MMM d, y" }}
+                        } @else if (d.message) {
+                            {{ d.message }}
+                        }
+                    </span>
+                    <p-tag [value]="statusLabel[d.status]" [severity]="statusSeverity[d.status]" />
+                </div>
+            }
+        </div>
+    }
+}

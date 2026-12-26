@@ -1,0 +1,333 @@
+<div class="detail-wrapper">
+    <div class="top-bar">
+        <div class="title-block">
+            <a class="back-link" routerLink="/admin/promotions"><i class="pi pi-arrow-left"></i> Promotions</a>
+            @if (promotion) {
+                <div class="title-row">
+                    <h1 class="page-title" data-test="detail-title">{{ promotion.name }}</h1>
+                    <p-tag [value]="statusLabel[promotion.status]" [severity]="statusSeverity[promotion.status]" data-test="detail-status" />
+                    @if (promotion.isSystem) {
+                        <p-tag value="Built-in" severity="info" />
+                    }
+                </div>
+                <span class="subtitle">{{ promotion.description }}</span>
+            }
+        </div>
+        @if (promotion) {
+            <div class="header-actions">
+                <p-button label="Edit" icon="pi pi-pencil" severity="secondary" [outlined]="true" size="small" [disabled]="promotion.status === 'archived'" (onClick)="edit()" data-test="detail-edit" />
+                @if (promotion.status === "draft") {
+                    <p-button label="Publish" icon="pi pi-send" size="small" [loading]="busy === 'publish'" (onClick)="act('publish')" data-test="detail-publish" />
+                }
+                @if (promotion.status !== "draft" && promotion.status !== "archived") {
+                    @if (promotion.isPaused) {
+                        <p-button label="Resume" icon="pi pi-play" severity="success" size="small" [loading]="busy === 'resume'" (onClick)="act('resume')" data-test="detail-resume" />
+                    } @else {
+                        <p-button label="Pause" icon="pi pi-pause" severity="warn" [outlined]="true" size="small" [loading]="busy === 'pause'" (onClick)="act('pause')" data-test="detail-pause" />
+                    }
+                }
+                <p-button label="Duplicate" icon="pi pi-copy" severity="secondary" [outlined]="true" size="small" [loading]="busy === 'duplicate'" (onClick)="act('duplicate')" />
+                @if (!promotion.isSystem && promotion.status !== "archived") {
+                    <p-button label="Archive" icon="pi pi-inbox" severity="secondary" [text]="true" size="small" [loading]="busy === 'archive'" (onClick)="act('archive')" />
+                }
+            </div>
+        }
+    </div>
+
+    <div class="detail-content">
+        @if (loading && !promotion) {
+            <div class="kpi-grid">
+                @for (_ of [1, 2, 3, 4, 5]; track $index) {
+                    <p-skeleton height="86px" borderRadius="12px" />
+                }
+            </div>
+            <p-skeleton height="280px" borderRadius="12px" />
+        } @else if (notFound) {
+            <div class="empty-card">
+                <i class="pi pi-ticket"></i>
+                <p>This promotion does not exist.</p>
+                <p-button label="Back to promotions" routerLink="/admin/promotions" />
+            </div>
+        } @else if (promotion && stats) {
+            <!-- KPIs -->
+            <div class="kpi-grid" data-test="kpis">
+                <div class="kpi-card">
+                    <span class="kpi-label">Paid orders</span>
+                    <span class="kpi-value" data-test="kpi-orders">{{ stats.orders }}</span>
+                    <span class="kpi-sub">{{ promotion.usage.used }}{{ promotion.totalLimit ? " / " + promotion.totalLimit : "" }} uses counted</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Revenue</span>
+                    <span class="kpi-value" data-test="kpi-revenue">{{ stats.revenue | currency }}</span>
+                    <span class="kpi-sub">after discount</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Discount given</span>
+                    <span class="kpi-value" data-test="kpi-discount">{{ stats.discountGiven | currency }}</span>
+                    <span class="kpi-sub">cost of the promotion</span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Avg. order value</span>
+                    <span class="kpi-value">{{ stats.averageOrderValue !== null ? (stats.averageOrderValue | currency) : "—" }}</span>
+                    <span class="kpi-sub">
+                        @if (aovDelta !== null) {
+                            <span [class.up]="aovDelta >= 0" [class.down]="aovDelta < 0">{{ aovDelta >= 0 ? "+" : "" }}{{ aovDelta }}%</span>
+                            vs {{ stats.averageOrderValueOthers | currency }} without it
+                        } @else {
+                            no comparison yet
+                        }
+                    </span>
+                </div>
+                <div class="kpi-card">
+                    <span class="kpi-label">Customers</span>
+                    <span class="kpi-value">{{ stats.newCustomers }} <small>new</small></span>
+                    <span class="kpi-sub">{{ stats.returningCustomers }} returning</span>
+                </div>
+            </div>
+
+            <div class="two-col">
+                <!-- Uses per day -->
+                <div class="card chart-card">
+                    <div class="card-header">
+                        <h3 class="card-title">Uses per day</h3>
+                        <span class="chip">Since {{ stats.range.from | date: "MMM d, y" }}</span>
+                    </div>
+                    @if (chartData) {
+                        <p-chart type="bar" [data]="chartData" [options]="chartOptions" height="260px" />
+                    } @else {
+                        <div class="empty-state"><i class="pi pi-chart-bar"></i><span>No paid orders with this promotion yet</span></div>
+                    }
+                </div>
+
+                <!-- Terms -->
+                <div class="card terms-card" data-test="terms">
+                    <div class="card-header">
+                        <h3 class="card-title">Terms</h3>
+                    </div>
+                    <dl class="terms">
+                        <dt>Code</dt>
+                        <dd>
+                            @if (promotion.codeKind === "shared") {
+                                <code class="code-badge">{{ promotion.code }}</code>
+                                <p-button icon="pi pi-copy" severity="secondary" [text]="true" [rounded]="true" size="small" ariaLabel="Copy code" (onClick)="copyCode(promotion.code!)" />
+                            } @else {
+                                Personal codes <code class="code-badge muted">{{ promotion.codePrefix || "" }}••••</code> ({{ promotion.codesIssued }} issued)
+                            }
+                        </dd>
+                        <dt>Discount</dt>
+                        <dd>{{ value(promotion) }}</dd>
+                        <dt>Conditions</dt>
+                        <dd>{{ conditions(promotion).join(" · ") || "None" }}</dd>
+                        <dt>Customers</dt>
+                        <dd>{{ audienceLabel[promotion.audience] }}</dd>
+                        <dt>Limits</dt>
+                        <dd>
+                            {{ promotion.totalLimit ? promotion.totalLimit + " uses in total" : "Unlimited" }} · {{ promotion.perCustomerLimit }} per customer
+                            @if (promotion.codeKind === "personal") {
+                                · each code valid {{ promotion.validityDays }} days
+                            }
+                        </dd>
+                        <dt>Valid</dt>
+                        <dd>
+                            {{ promotion.startsAt ? (promotion.startsAt | date: "MMM d, y, HH:mm") : "From publishing" }} →
+                            {{ promotion.endsAt ? (promotion.endsAt | date: "MMM d, y, HH:mm") : "no end date" }}
+                        </dd>
+                        @if (promotion.codeKind === "shared") {
+                            <dt>Shown to customers</dt>
+                            <dd>{{ promotion.showInMyDiscounts ? "Yes — My Discounts and the checkout code list" : "No — customers need the code" }}</dd>
+                        }
+                    </dl>
+                </div>
+            </div>
+
+            <!-- Personal codes -->
+            @if (promotion.codeKind === "personal") {
+                <div class="card" data-test="codes-card">
+                    <div class="card-header">
+                        <h3 class="card-title">Personal codes</h3>
+                        <div class="card-actions">
+                            <p-iconfield>
+                                <p-inputicon styleClass="pi pi-search" />
+                                <input pInputText placeholder="Code or e-mail…" [(ngModel)]="codeSearch" (ngModelChange)="onCodeSearch()" class="code-search" />
+                            </p-iconfield>
+                            <p-select [options]="codeStatusOptions" optionLabel="label" optionValue="value" [(ngModel)]="codeStatus" (onChange)="codesPage = 1; loadCodes()" />
+                            @if (promotion.status !== "archived") {
+                                <p-button label="Issue codes" icon="pi pi-user-plus" size="small" (onClick)="openIssue()" data-test="issue-codes" />
+                            }
+                        </div>
+                    </div>
+                    <p-table
+                        [value]="codes"
+                        [lazy]="true"
+                        [loading]="codesLoading"
+                        [paginator]="true"
+                        [rows]="codesPerPage"
+                        [rowsPerPageOptions]="[10, 25, 50]"
+                        [totalRecords]="codesTotal"
+                        (onLazyLoad)="onCodesLazyLoad($event)"
+                        styleClass="inner-table"
+                    >
+                        <ng-template #header>
+                            <tr>
+                                <th>Code</th>
+                                <th>Customer</th>
+                                <th>Issued</th>
+                                <th>Expires</th>
+                                <th>Terms</th>
+                                <th>Status</th>
+                            </tr>
+                        </ng-template>
+                        <ng-template #body let-c>
+                            <tr data-test="code-row">
+                                <td><code class="code-badge">{{ c.code }}</code></td>
+                                <td>{{ c.email ?? "—" }}</td>
+                                <td class="muted">{{ c.issuedAt | date: "MMM d, y" }}</td>
+                                <td class="muted">{{ c.expiresAt ? (c.expiresAt | date: "MMM d, y") : "—" }}</td>
+                                <td class="muted">
+                                    @if (c.terms) {
+                                        {{ c.terms.discountType === "percent" ? c.terms.percentOff + "% off" : "$" + c.terms.amountOff + " off" }}
+                                    }
+                                </td>
+                                <td>
+                                    @if (c.status === "used") {
+                                        <p-tag [value]="'Used · #' + c.lastOrderId" severity="secondary" />
+                                    } @else if (c.status === "expired") {
+                                        <p-tag value="Expired" severity="secondary" />
+                                    } @else {
+                                        <p-tag value="Available" severity="success" />
+                                    }
+                                </td>
+                            </tr>
+                        </ng-template>
+                        <ng-template #emptymessage>
+                            <tr>
+                                <td colspan="6" class="empty-row">No codes{{ codeSearch || codeStatus !== "all" ? " match the filters" : " issued yet" }}</td>
+                            </tr>
+                        </ng-template>
+                    </p-table>
+                </div>
+            }
+
+            <!-- Recent orders -->
+            <div class="card" data-test="recent-orders">
+                <div class="card-header">
+                    <h3 class="card-title">Recent orders with this promotion</h3>
+                </div>
+                @if (stats.recentOrders.length) {
+                    <p-table [value]="stats.recentOrders" styleClass="inner-table">
+                        <ng-template #header>
+                            <tr>
+                                <th>Order</th>
+                                <th>Customer</th>
+                                <th>Code</th>
+                                <th class="numeric">Total</th>
+                                <th class="numeric">Discount</th>
+                                <th>Status</th>
+                                <th>Date</th>
+                            </tr>
+                        </ng-template>
+                        <ng-template #body let-o>
+                            <tr>
+                                <td class="bold">#{{ o.orderId }}</td>
+                                <td>{{ o.email }}</td>
+                                <td><code class="code-badge small">{{ o.code }}</code></td>
+                                <td class="numeric">{{ o.total | currency }}</td>
+                                <td class="numeric">−{{ o.discount | currency }}</td>
+                                <td>
+                                    <p-tag [value]="orderStatus[o.orderStatus]?.label ?? '?'" [severity]="orderStatus[o.orderStatus]?.severity ?? 'secondary'" />
+                                    @if (o.use === "released") {
+                                        <span class="muted small-note" pTooltip="The order was never paid, so the use was given back">code returned</span>
+                                    }
+                                </td>
+                                <td class="muted">{{ o.createdAt | date: "MMM d, y, HH:mm" }}</td>
+                            </tr>
+                        </ng-template>
+                    </p-table>
+                } @else {
+                    <div class="empty-state"><i class="pi pi-receipt"></i><span>No orders yet</span></div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+<!-- Issue personal codes -->
+<p-dialog [(visible)]="showIssue" [modal]="true" header="Issue personal codes" [style]="{ width: '520px' }" data-test="issue-dialog">
+    @if (!issueResult) {
+        <p class="dialog-text">
+            Each selected customer gets their own code. They see it in <strong>My Discounts</strong> and in the code list at checkout.
+        </p>
+        <p-autocomplete
+            [(ngModel)]="selectedCustomers"
+            [suggestions]="customerSuggestions"
+            (completeMethod)="searchCustomers($event)"
+            [multiple]="true"
+            optionLabel="email"
+            [minQueryLength]="1"
+            [delay]="250"
+            placeholder="Search customers by e-mail…"
+            styleClass="w-full"
+            [fluid]="true"
+            appendTo="body"
+            data-test="issue-customers"
+        >
+            <ng-template #item let-c>
+                <div class="customer-option">
+                    <span>{{ c.email }}</span>
+                    <span class="muted">{{ c.orderCount }} orders · {{ c.totalSpent | currency }}</span>
+                </div>
+            </ng-template>
+        </p-autocomplete>
+        @if (promotion && promotion.audience !== "all") {
+            <p class="note">
+                <i class="pi pi-info-circle"></i>
+                <span>This promotion is limited to <strong>{{ audienceLabel[promotion.audience] }}</strong>: customers outside that group get a code but cannot use it.</span>
+            </p>
+        }
+    } @else {
+        <div class="issue-result" data-test="issue-result">
+            @if (issueResult.issued.length) {
+                <p><i class="pi pi-check-circle ok"></i> <strong>{{ issueResult.issued.length }}</strong> code{{ issueResult.issued.length === 1 ? "" : "s" }} issued</p>
+                <ul>
+                    @for (i of issueResult.issued; track i.userId) {
+                        <li>{{ i.email }} — <code class="code-badge small">{{ i.code }}</code></li>
+                    }
+                </ul>
+            }
+            @if (issueResult.skipped.length) {
+                <p><i class="pi pi-minus-circle"></i> {{ issueResult.skipped.length }} skipped</p>
+                <ul>
+                    @for (s of issueResult.skipped; track s.userId) {
+                        <li>Customer #{{ s.userId }} — {{ skipReason[s.reason] }}</li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+    <ng-template #footer>
+        @if (!issueResult) {
+            <p-button label="Cancel" severity="secondary" [text]="true" (onClick)="showIssue = false" />
+            <p-button
+                [label]="'Issue ' + (selectedCustomers.length || '') + ' code' + (selectedCustomers.length === 1 ? '' : 's')"
+                icon="pi pi-send"
+                [loading]="issuing"
+                [disabled]="!selectedCustomers.length"
+                (onClick)="issue()"
+                data-test="issue-confirm"
+            />
+        } @else {
+            <p-button label="Issue more" severity="secondary" [text]="true" (onClick)="issueResult = null" />
+            <p-button label="Done" (onClick)="showIssue = false" />
+        }
+    </ng-template>
+</p-dialog>
+
+<p-dialog [visible]="!!confirm" [modal]="true" [closable]="false" [header]="confirm?.title ?? ''" [style]="{ width: '420px' }">
+    <p class="dialog-text">{{ confirm?.text }}</p>
+    <ng-template #footer>
+        <p-button label="Cancel" severity="secondary" [text]="true" (onClick)="confirm = null" />
+        <p-button [label]="confirm?.action ?? 'OK'" severity="warn" (onClick)="runConfirm()" data-test="confirm-action" />
+    </ng-template>
+</p-dialog>
+
+<app-promotion-form (saved)="onSaved()" />

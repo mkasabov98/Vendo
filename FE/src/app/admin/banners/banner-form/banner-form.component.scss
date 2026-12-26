@@ -1,0 +1,249 @@
+.drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+}
+
+.drawer-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--p-surface-900);
+}
+
+.banner-form {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    padding-bottom: 24px;
+}
+
+.section-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--p-text-muted-color);
+}
+
+// ── Preview ────────────────────────────────────────────────────
+
+.preview-panel {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--p-content-background);
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--p-surface-200);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.preview-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.preview-switches {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.preview-stage {
+    background: repeating-conic-gradient(var(--p-surface-100) 0% 25%, var(--p-surface-50) 0% 50%) 50% / 16px 16px;
+    border: 1px solid var(--p-surface-200);
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    justify-content: center;
+
+    .device {
+        width: 100%;
+        transition: width 0.2s;
+    }
+
+    &.mobile .device {
+        width: 360px;
+        max-width: 100%;
+        border-radius: 20px;
+        outline: 6px solid var(--p-surface-800);
+        background: var(--p-surface-0);
+        padding: 12px 10px;
+    }
+
+    &.slim .device {
+        padding: 0;
+    }
+
+    &.mobile.slim .device {
+        padding: 12px 0;
+    }
+}
+
+.preview-empty {
+    padding: 28px;
+    text-align: center;
+    color: var(--p-text-muted-color);
+    font-size: 0.88rem;
+    border: 1px dashed var(--p-surface-300);
+    border-radius: 12px;
+    background: var(--p-surface-0);
+}
+
+.preview-errors {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.8rem;
+    color: #9a3412;
+
+    i {
+        font-size: 0.75rem;
+    }
+}
+
+// ── Fields ─────────────────────────────────────────────────────
+
+.fields {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+
+.form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+
+    label {
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: var(--p-surface-700);
+    }
+}
+
+.required {
+    color: var(--p-red-500);
+}
+
+.hint {
+    font-size: 0.78rem;
+    color: var(--p-text-muted-color);
+}
+
+.field-error {
+    color: var(--p-red-500);
+    font-size: 0.78rem;
+}
+
+.full-width {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.placeholder-help {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: -6px;
+}
+
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.ph-chip {
+    border: 1px solid var(--p-surface-300);
+    background: var(--p-surface-50);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    color: var(--p-surface-700);
+    cursor: pointer;
+
+    &:hover {
+        border-color: var(--p-primary-color);
+        color: var(--p-primary-color);
+    }
+}
+
+.swatches {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+}
+
+.swatch {
+    height: 58px;
+    border-radius: 10px;
+    border: 2px solid var(--p-surface-200);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding: 6px 9px;
+    font: inherit;
+
+    span {
+        font-weight: 800;
+        font-size: 1rem;
+    }
+
+    small {
+        font-size: 0.72rem;
+        font-weight: 600;
+    }
+
+    &.selected {
+        border-color: var(--p-primary-color);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--p-primary-500) 30%, transparent);
+    }
+}
+
+.toggles {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    label {
+        font-size: 0.9rem;
+        color: var(--p-surface-700);
+    }
+}
+
+.drawer-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    width: 100%;
+}
+
+.dialog-text {
+    margin: 0;
+    color: var(--p-surface-700);
+}

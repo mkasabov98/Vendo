@@ -189,7 +189,9 @@
                             <span class="summary-label">
                                 Discount
                                 <span class="discount-code">{{ selectedOrder.discountCode }}</span>
-                                <span class="discount-pct">({{ selectedOrder.discountPercentage }}% off)</span>
+                                @if (selectedOrder.discountPercentage !== null) {
+                                    <span class="discount-pct">({{ selectedOrder.discountPercentage }}% off)</span>
+                                }
                             </span>
                             <span class="summary-value discount-value">−{{ selectedOrder.discountAmount | currency }}</span>
                         </div>

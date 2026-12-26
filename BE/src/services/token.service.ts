@@ -33,7 +33,10 @@ export async function verifyToken(token: string): Promise<AuthenticatedUser> {
     const user = await User.findByPk(decoded.id, { attributes: ["id", "role", "email", "tokenVersion"] });
     // Tokens issued before this check existed have no "tv": treat them as version 0, so they
     // stay valid until they expire, but are still revoked by the first password change.
-    if (!user || user.tokenVersion !== (decoded.tv ?? 0)) {
+    // The e-mail must match too: after the database is re-seeded/reset, ids are reassigned and
+    // every tokenVersion is 0 again, so an old token would otherwise act as whichever account now
+    // has that id (e.g. a customer's old token landing on the admin's id, or the reverse).
+    if (!user || user.tokenVersion !== (decoded.tv ?? 0) || user.email !== decoded.email) {
         throw new UnauthorizedError("Your session is no longer valid. Please log in again.");
     }
 

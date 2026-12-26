@@ -13,10 +13,12 @@ import {
 } from "../models/products.models";
 import { SkeletonModule } from "primeng/skeleton";
 import { PaginatorModule, PaginatorState } from "primeng/paginator";
+import { PromoBannerComponent } from "../promo-banner/promo-banner.component";
+import { BannerService } from "../services/banner.service";
 
 @Component({
     selector: "app-home-page",
-    imports: [CommonModule, ProductCardComponent, SideNavComponent, SkeletonModule, PaginatorModule],
+    imports: [CommonModule, ProductCardComponent, SideNavComponent, SkeletonModule, PaginatorModule, PromoBannerComponent],
     templateUrl: "./home-page.component.html",
     styleUrl: "./home-page.component.scss",
     standalone: true,
@@ -53,7 +55,10 @@ export class HomePage implements OnInit, OnDestroy {
         [sortByOptions.REVIEW]: "Top Rated",
     };
 
-    constructor(private productsService: ProductsService) {}
+    constructor(
+        private productsService: ProductsService,
+        public bannerService: BannerService,
+    ) {}
 
     ngOnInit(): void {
         this.productsService

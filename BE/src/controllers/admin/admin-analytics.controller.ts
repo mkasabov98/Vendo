@@ -165,12 +165,23 @@ export const getAnalyticsBreakdown = async (req: AuthRequest, res: Response, nex
                 { replacements: repl, type: QueryTypes.SELECT },
             ) as Promise<any[]>,
             sequelize.query(
+                // Promotions (PROMOTIONS-PLAN.md): uses come from DiscountRedemptions, so shared codes
+                // (one code, many uses) are counted too; the legacy DiscountCodes.used flag only covers
+                // personal codes.
+                //   usedCount    = paid uses of any code, by order date (refunded orders excluded)
+                //   activeCount  = personal codes issued in the period, not used, not expired
+                //   expiredCount = personal codes issued in the period that expired unused
                 `SELECT
-                    SUM(CASE WHEN used = 1 THEN 1 ELSE 0 END) AS usedCount,
-                    SUM(CASE WHEN used = 0 AND expirationDate >= NOW() THEN 1 ELSE 0 END) AS activeCount,
-                    SUM(CASE WHEN used = 0 AND expirationDate < NOW() THEN 1 ELSE 0 END) AS expiredCount
-                 FROM DiscountCodes
-                 WHERE DATE(createdAt) BETWEEN DATE(:startDate) AND DATE(:endDate)`,
+                    (SELECT COUNT(*) FROM DiscountRedemptions r JOIN Orders o ON o.id = r.orderId
+                      WHERE r.status = 'consumed' AND o.status IN (1, 2, 3)
+                        AND DATE(o.createdAt) BETWEEN DATE(:startDate) AND DATE(:endDate)) AS usedCount,
+                    SUM(CASE WHEN dc.expirationDate IS NULL OR dc.expirationDate >= UTC_TIMESTAMP() THEN 1 ELSE 0 END) AS activeCount,
+                    SUM(CASE WHEN dc.expirationDate < UTC_TIMESTAMP() THEN 1 ELSE 0 END) AS expiredCount
+                 FROM DiscountCodes dc
+                 WHERE dc.userId IS NOT NULL
+                   AND DATE(dc.createdAt) BETWEEN DATE(:startDate) AND DATE(:endDate)
+                   AND NOT EXISTS (SELECT 1 FROM DiscountRedemptions r
+                                    WHERE r.discountCodeId = dc.id AND r.status IN ('reserved', 'consumed'))`,
                 { replacements: repl, type: QueryTypes.SELECT },
             ) as Promise<any[]>,
         ]);

@@ -1,0 +1,258 @@
+.promotions-wrapper {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+// ── Top bar + filters (same look as Products) ──────────────────
+
+.top-bar {
+    flex-shrink: 0;
+    padding: 20px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--p-surface-50);
+    border-bottom: 1px solid var(--p-surface-200);
+}
+
+.page-title {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--p-surface-900);
+    margin: 0;
+    letter-spacing: -0.02em;
+}
+
+.filter-bar {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 32px;
+    background: var(--p-surface-50);
+}
+
+.status-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border: 1px solid var(--p-surface-200);
+    border-radius: 999px;
+    background: var(--p-content-background);
+    color: var(--p-surface-700);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+
+    &:hover {
+        border-color: var(--p-surface-300);
+    }
+
+    &.active {
+        background: var(--p-primary-color);
+        border-color: var(--p-primary-color);
+        color: var(--p-primary-contrast-color);
+
+        .chip-count {
+            background: rgba(255, 255, 255, 0.25);
+            color: inherit;
+        }
+    }
+}
+
+.chip-count {
+    min-width: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--p-surface-100);
+    color: var(--p-surface-600);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+.filter-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.search-input {
+    width: 240px;
+}
+
+// ── Table ──────────────────────────────────────────────────────
+
+.table-card {
+    flex: 1;
+    min-height: 0;
+    margin: 16px 32px 24px;
+    background: var(--p-content-background);
+    border: 1px solid var(--p-surface-200);
+    border-radius: var(--p-border-radius-xl);
+    overflow: hidden;
+}
+
+::ng-deep .promotions-table {
+    height: 100%;
+
+    .p-datatable-table-container {
+        overflow-x: auto;
+    }
+
+    th {
+        background: var(--p-surface-50) !important;
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--p-text-muted-color);
+        white-space: nowrap;
+        padding: 10px 12px !important;
+        border-bottom: 1px solid var(--p-surface-200) !important;
+        z-index: 1;
+    }
+
+    td {
+        padding: 10px 12px !important;
+        vertical-align: middle;
+        border-bottom: 1px solid var(--p-surface-100) !important;
+        font-size: 0.875rem;
+    }
+
+    tr:last-child td {
+        border-bottom: none !important;
+    }
+
+    tr.clickable {
+        cursor: pointer;
+    }
+
+    .p-datatable-paginator-bottom {
+        border-top: 1px solid var(--p-surface-200);
+        padding: 8px 12px;
+    }
+
+    .usage-bar {
+        height: 5px;
+    }
+
+    .mini-tag {
+        font-size: 0.66rem !important;
+        padding: 1px 6px !important;
+        margin-left: 6px;
+        vertical-align: middle;
+    }
+}
+
+.name-cell,
+.discount-cell,
+.personal-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.promo-name {
+    font-weight: 600;
+    color: var(--p-surface-900);
+}
+
+.promo-desc,
+.sub {
+    font-size: 0.78rem;
+    color: var(--p-text-muted-color);
+}
+
+.promo-desc {
+    max-width: 240px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.discount-value {
+    font-weight: 600;
+    color: var(--p-surface-800);
+}
+
+.code-badge {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--p-surface-100);
+    color: var(--p-surface-800);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+
+    &.muted {
+        color: var(--p-surface-600);
+    }
+}
+
+.usage-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.numeric {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    text-align: right;
+}
+
+.date-cell {
+    color: var(--p-text-muted-color);
+    white-space: nowrap;
+    font-size: 0.82rem;
+}
+
+.action-btns {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+}
+
+.empty-state {
+    text-align: center;
+    padding: 48px 0 !important;
+    color: var(--p-text-muted-color);
+
+    i {
+        display: block;
+        font-size: 2rem;
+        margin-bottom: 8px;
+    }
+}
+
+.dialog-text {
+    margin: 0;
+    line-height: 1.6;
+    color: var(--p-surface-700);
+    font-size: 0.9rem;
+}
+
+::ng-deep .menu-danger .p-menu-item-label,
+::ng-deep .menu-danger .p-menu-item-icon {
+    color: var(--p-red-600) !important;
+}

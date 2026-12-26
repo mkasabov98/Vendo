@@ -10,8 +10,18 @@ import { OrderProduct } from "../../models/orderProduct.model";
 import { Address } from "../../models/address.model";
 import stripe from "../../config/stripe";
 import Stripe from "stripe";
-import { DiscountCode } from "../../models/discountCode.model";
 import { computeCartTotals, fromCents } from "../../services/cartTotals.service";
+import { reasonMessage } from "../../services/promotions/discountEngine";
+import {
+    DiscountUnavailableError,
+    describeDiscount,
+    evaluateCode,
+    findCodeById,
+    lockAndEvaluate,
+    recordReservation,
+} from "../../services/promotions/promotion.service";
+import { ConflictError } from "../../errors/AppError";
+import { Transaction } from "sequelize";
 import { fulfilOrder, transitionOrder } from "../../services/orders.service";
 
 interface WebhookRequest extends Request {
@@ -108,13 +118,10 @@ export const getUserOrders = async (req: AuthRequest, res: Response, next: NextF
 
 export const createPaymentIntent = async (req: AuthRequest, res: Response, next: NextFunction) => {
     const user = req.user;
-    const addressId = req.body.addressId;
+    const { addressId, expectedTotalCents } = req.body as { addressId: number; expectedTotalCents?: number };
 
     try {
-        const userCart = (await Cart.findOne({
-            where: { userId: user.id },
-            include: [{ model: DiscountCode, as: "CartDiscount" }],
-        })) as Cart & { CartDiscount: DiscountCode | null };
+        const userCart = await Cart.findOne({ where: { userId: user.id } });
         if (!userCart) throw { status: 400, message: "No cart found." };
 
         const address = await Address.findOne({ where: { id: addressId, userId: user.id } });
@@ -147,36 +154,35 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response, next:
             return res.status(400).json({ errors });
         }
 
-        const discountCode: DiscountCode | null = userCart.CartDiscount ?? null;
+        // This checkout replaces the customer's earlier unfinished ones (e.g. a declined card, then
+        // "Pay" again), so their discount code is not held by an order that will never be paid.
+        await supersedePendingOrders(user.id);
 
-        if (discountCode) {
-            if (new Date(discountCode.expirationDate) < new Date()) {
-                await Cart.update({ discountCodeId: null }, { where: { id: userCart.id } });
-                throw { status: 400, message: "Your discount code has expired and has been removed." };
-            }
-            // Atomic reservation: mark used=true only if it's still unused.
-            // This prevents two concurrent checkouts from both applying the same code.
-            const [reservedCount] = await DiscountCode.update(
-                { used: true },
-                { where: { id: discountCode.id, used: false } },
-            );
-            if (reservedCount === 0) {
-                await Cart.update({ discountCodeId: null }, { where: { id: userCart.id } });
-                throw { status: 400, message: "This discount code has already been used." };
-            }
+        const lines = productsInCart.map((x) => ({ price: x.Product.finalPrice, quantity: x.quantity, isActive: x.Product.isActive }));
+
+        // Same evaluation and totals as GET /cart, so the charged amount equals the total the customer saw
+        const code = userCart.discountCodeId ? await findCodeById(userCart.discountCodeId) : null;
+        const pre = code ? await evaluateCode(code, user.id, lines) : null;
+        const applies = pre?.evaluation.eligible === true;
+        const totals = computeCartTotals(lines, applies ? pre.terms : null);
+
+        if (expectedTotalCents !== undefined && expectedTotalCents !== totals.totalCents) {
+            throw new ConflictError("Your order total has changed. Please review your cart before paying.", {
+                code: "TOTAL_CHANGED",
+                total: fromCents(totals.totalCents),
+                discount: pre ? describeDiscount(pre) : null,
+            });
+        }
+        if (expectedTotalCents === undefined && pre && pre.evaluation.eligible === false) {
+            // Frontends from before promotions do not send the expected total: never drop their discount silently
+            throw new ConflictError(reasonMessage(pre.code.code, pre.evaluation.reason, pre.evaluation.data), {
+                code: "DISCOUNT_UNAVAILABLE",
+                reason: pre.evaluation.reason,
+            });
         }
 
-        // Same function as GET /cart, so the charged amount equals the total the customer saw
-        const totals = computeCartTotals(
-            productsInCart.map((x) => ({ price: x.Product.finalPrice, quantity: x.quantity })),
-            discountCode ? discountCode.discountPercentage : null,
-        );
-        const totalAmount = fromCents(totals.totalCents);
-        const discountAmount = fromCents(totals.discountCents);
-        const stripeAmount = totals.totalCents;
-
         const paymentIntent = await stripe.paymentIntents.create({
-            amount: stripeAmount,
+            amount: totals.totalCents,
             currency: "usd",
             metadata: {
                 userId: user.id,
@@ -184,33 +190,44 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response, next:
             },
         });
 
-        const transaction = await sequelize.transaction();
         try {
-            const order = await Order.create(
-                {
-                    userId: user.id,
-                    status: OrderStatuses.Pending,
-                    totalAmount: totalAmount,
-                    shippingCountry: address.country,
-                    shippingCity: address.city,
-                    shippingAddress: address.country + ", " + address.city + ", " + address.address,
-                    stripePaymentIntentId: paymentIntent.id,
-                    discountCodeId: discountCode?.id ?? null,
-                    discountAmount: discountAmount > 0 ? discountAmount : null,
-                },
-                { transaction },
-            );
+            // READ COMMITTED + the promotion row lock as the first statement: see lockAndEvaluate
+            const order = await sequelize.transaction({ isolationLevel: Transaction.ISOLATION_LEVELS.READ_COMMITTED }, async (t) => {
+                // Re-check the code under the promotion lock: another checkout may have taken the
+                // last use, or the promotion may have been paused, since the check above.
+                const locked = applies ? await lockAndEvaluate(code.id, user.id, lines, t) : null;
+                if (locked && locked.evaluation.discountCents !== totals.discountCents) {
+                    throw new ConflictError("Your order total has changed. Please review your cart before paying.", { code: "TOTAL_CHANGED" });
+                }
 
-            const orderProducts = productsInCart.map((x) => ({
-                orderId: order.id,
-                productId: x.productId,
-                priceAtPurchase: x.Product.finalPrice,
-                quantity: x.quantity,
-            }));
+                const created = await Order.create(
+                    {
+                        userId: user.id,
+                        status: OrderStatuses.Pending,
+                        totalAmount: fromCents(totals.totalCents),
+                        shippingCountry: address.country,
+                        shippingCity: address.city,
+                        shippingAddress: address.country + ", " + address.city + ", " + address.address,
+                        stripePaymentIntentId: paymentIntent.id,
+                        discountCodeId: locked ? code.id : null,
+                        discountAmount: totals.discountCents > 0 ? fromCents(totals.discountCents) : null,
+                    },
+                    { transaction: t },
+                );
 
-            await OrderProduct.bulkCreate(orderProducts, { transaction });
+                await OrderProduct.bulkCreate(
+                    productsInCart.map((x) => ({
+                        orderId: created.id,
+                        productId: x.productId,
+                        priceAtPurchase: x.Product.finalPrice,
+                        quantity: x.quantity,
+                    })),
+                    { transaction: t },
+                );
 
-            await transaction.commit();
+                if (locked) await recordReservation(locked, created.id, user.id, totals.discountCents, t);
+                return created;
+            });
 
             res.status(200).json({
                 message: "Payment Intent Created",
@@ -218,18 +235,20 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response, next:
                 clientSecret: paymentIntent.client_secret,
             });
         } catch (error) {
-            await transaction.rollback();
-            // Release the discount code reservation so the user can retry
-            if (discountCode) {
-                await DiscountCode.update({ used: false }, { where: { id: discountCode.id } }).catch((e) =>
-                    console.error(`Failed to release discount code ${discountCode!.id}`, e),
-                );
-            }
-            // Cancel the orphaned payment intent so the user is never charged
+            // Nothing was saved (the transaction rolled back, including the code reservation).
+            // Cancel the orphaned payment intent so the user is never charged.
             try {
                 await stripe.paymentIntents.cancel(paymentIntent.id);
             } catch (cancelError) {
                 console.error(`Failed to cancel orphaned payment intent ${paymentIntent.id}`, cancelError);
+            }
+            if (error instanceof DiscountUnavailableError) {
+                return next(
+                    new ConflictError(error.message, {
+                        code: "DISCOUNT_UNAVAILABLE",
+                        reason: error.evaluation.reason,
+                    }),
+                );
             }
             next(error);
         }
@@ -237,3 +256,23 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response, next:
         next(error);
     }
 };
+
+// Cancels the customer's Pending orders that were never paid, with Stripe as the source of truth:
+//   succeeded / processing -> leave it (the webhook or the reconciliation job fulfils it, and its
+//                             discount code stays used)
+//   anything else          -> cancel the PaymentIntent at Stripe, then the order (releases the code)
+// Failures never block the new checkout: the reconciliation job settles whatever is left.
+async function supersedePendingOrders(userId: number): Promise<void> {
+    const pending = await Order.findAll({ where: { userId, status: OrderStatuses.Pending } });
+    for (const order of pending) {
+        try {
+            const pi = await stripe.paymentIntents.retrieve(order.stripePaymentIntentId);
+            if (pi.status === "succeeded" || pi.status === "processing") continue;
+            if (pi.status !== "canceled") await stripe.paymentIntents.cancel(pi.id);
+            await transitionOrder(order.id, OrderStatuses.Cancelled, { type: "system" }, { reason: "superseded_by_new_checkout" });
+        } catch (err) {
+            if (err instanceof ConflictError) continue; // settled meanwhile (e.g. the webhook arrived)
+            console.error(`Could not supersede pending order ${order.id} (payment intent ${order.stripePaymentIntentId}):`, err);
+        }
+    }
+}

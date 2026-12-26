@@ -1,13 +1,15 @@
 import { NextFunction, Request, Response } from "express";
 import { User } from "../../models/user.model";
 import { Cart } from "../../models/cart.model";
-import { DiscountCode } from "../../models/discountCode.model";
 import { UserRoles } from "../../enums/user-enums.enum";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import { sendWelcomeEmail } from "../../services/email.service";
 import { issueToken } from "../../services/token.service";
 import { ConflictError, UnauthorizedError } from "../../errors/AppError";
+import { ensureSystemPromotions } from "../../services/promotions/bootstrap";
+import { issuePersonalCode } from "../../services/promotions/codes";
+import { derivePromotionStatus } from "../../services/promotions/adminPromotions.service";
 
 // Compared against when the email is unknown, so a login for a non-existent account takes as
 // long as one with a wrong password (same bcrypt cost as real hashes, see user.model.ts).
@@ -27,12 +29,15 @@ export const registerUser = async (req: Request, res: Response, next: NextFuncti
             const newUser = await User.create({ ...body, role: UserRoles.User });
             await Cart.findOrCreate({ where: { userId: newUser.id } });
 
-            const code = "WELCOME-" + crypto.randomBytes(4).toString("hex").toUpperCase();
-            const expirationDate = new Date();
-            expirationDate.setDate(expirationDate.getDate() + 30);
-            await DiscountCode.create({ code, userId: newUser.id, discountPercentage: 10, expirationDate });
+            // Personal code of the built-in Welcome promotion (terms editable by admins). While the
+            // promotion is not live (paused, ended, not started) new customers get no code.
+            const welcome = await ensureSystemPromotions();
+            const issued = derivePromotionStatus(welcome, 0) === "active" ? await issuePersonalCode(welcome, newUser.id) : null;
+            const offer = issued
+                ? { code: issued.code, text: welcome.description + (welcome.validityDays ? ` — valid for ${welcome.validityDays} days` : "") }
+                : null;
 
-            sendWelcomeEmail(newUser.email, code).catch((err) =>
+            sendWelcomeEmail(newUser.email, offer).catch((err) =>
                 console.error("Failed to send welcome email:", err)
             );
             return res.status(201).json(newUser); // User.toJSON() omits the password hash

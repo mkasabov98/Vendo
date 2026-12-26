@@ -1,6 +1,14 @@
 import { HttpClient } from "@angular/common/http";
 import { Injectable } from "@angular/core";
-import { cartProduct, cartTotals, getCartProductsResponse, mergeCartResponse, updateCartProductResponse } from "../models/cart.models";
+import {
+    applyDiscountResponse,
+    cartDiscount,
+    cartTotals,
+    getCartProductsResponse,
+    mergeCartResponse,
+    myDiscountsResponse,
+    updateCartProductResponse,
+} from "../models/cart.models";
 import { environment } from "../../../environments/environment";
 import { BehaviorSubject, catchError, EMPTY, map, Observable, of, Subject, tap } from "rxjs";
 import { ToastService } from "../../shared/services/toast.service";
@@ -12,7 +20,8 @@ import { loadStripe, Stripe } from "@stripe/stripe-js";
 })
 export class CartService {
     public cartItemsSubject$ = new BehaviorSubject<number>(0);
-    public discountSubject$ = new BehaviorSubject<{ code: string; percentage: number } | null>(null);
+    // The code attached to the cart (applied or not, with the reason), always as the backend evaluated it
+    public discountSubject$ = new BehaviorSubject<cartDiscount | null>(null);
     public unavailableItems$ = new BehaviorSubject<boolean>(false);
     public cartSynced$ = new Subject<getCartProductsResponse>();
     private stripePromise: Promise<Stripe | null>;
@@ -31,24 +40,56 @@ export class CartService {
         return this.stripePromise;
     }
 
-    public initiatePayment(addressId: number): Observable<{ clientSecret: string; orderId: number; message: string }> {
+    // expectedTotalCents: the total the customer was shown. If the backend computes a different amount
+    // (e.g. the promotion ended meanwhile) it refuses with 409 instead of charging something else.
+    public initiatePayment(addressId: number, expectedTotalCents: number): Observable<{ clientSecret: string; orderId: number; message: string }> {
         return this.http.post<{ clientSecret: string; orderId: number; message: string }>(
             `${environment.apiUrl}/cart/create-payment-intent`,
-            { addressId },
+            { addressId, expectedTotalCents },
             { observe: "body" }
         );
     }
 
-    public validateDiscountCode(code: string): Observable<{ valid: boolean; discountPercentage: number; code: string }> {
-        return this.http.post<{ valid: boolean; discountPercentage: number; code: string }>(
-            `${environment.apiUrl}/cart/validate-discount`,
-            { code },
-            { observe: "body" }
-        );
+    public applyDiscountCode(code: string): Observable<applyDiscountResponse> {
+        return this.http
+            .post<applyDiscountResponse>(`${environment.apiUrl}/cart/discount`, { code }, { observe: "body" })
+            .pipe(
+                tap((res) => {
+                    this.discountSubject$.next(res.discount ?? null);
+                    this.setTotals(res.totals);
+                })
+            );
     }
 
     public removeDiscountCode(): Observable<{ message: string }> {
         return this.http.delete<{ message: string }>(`${environment.apiUrl}/cart/discount`, { observe: "body" });
+    }
+
+    public getMyDiscounts(): Observable<myDiscountsResponse> {
+        return this.http.get<myDiscountsResponse>(`${environment.apiUrl}/discounts`, { observe: "body" });
+    }
+
+    // Guests can enter a code, but codes need an account: the code is kept for this browser tab and
+    // applied right after login (see login.component.ts).
+    private static readonly PENDING_CODE_KEY = "vendo.pendingCode";
+
+    public setPendingCode(code: string): void {
+        sessionStorage.setItem(CartService.PENDING_CODE_KEY, code);
+    }
+
+    public discardPendingCode(): void {
+        sessionStorage.removeItem(CartService.PENDING_CODE_KEY);
+    }
+
+    // Applies the saved guest code (if any) and forgets it. Emits the result, null when there was no
+    // code, or { error } with the backend's message (e.g. the code is not valid for this account).
+    public applyPendingCode(): Observable<applyDiscountResponse | { error: string } | null> {
+        const code = sessionStorage.getItem(CartService.PENDING_CODE_KEY);
+        if (!code) return of(null);
+        sessionStorage.removeItem(CartService.PENDING_CODE_KEY);
+        return this.applyDiscountCode(code).pipe(
+            catchError((err) => of({ error: err?.error?.message ?? `We couldn't apply ${code}.` }))
+        );
     }
 
     public updateLocalCart(productId: number, quantity: number) {
@@ -74,9 +115,14 @@ export class CartService {
 
     // Re-reads the totals from the backend after anything that changes them
     // (quantity change, item removed, discount applied/removed).
+    // The discount is refreshed too: a code can start or stop applying when the cart changes
+    // (e.g. the minimum order is reached).
     public refreshTotals(): void {
         this.getCartProducts().subscribe({
-            next: (res) => this.setTotals(res.totals),
+            next: (res) => {
+                this.setTotals(res.totals);
+                this.discountSubject$.next(res.discount ?? null);
+            },
             error: () => undefined, // keep the last known totals; the failing action already reported its error
         });
     }

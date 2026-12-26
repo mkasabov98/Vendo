@@ -1,0 +1,164 @@
+<div class="promotions-wrapper">
+    <div class="top-bar">
+        <h1 class="page-title">Promotions</h1>
+        <p-button label="New promotion" icon="pi pi-plus" size="small" (onClick)="openCreate()" data-test="new-promotion" />
+    </div>
+
+    <div class="filter-bar">
+        <div class="status-chips" role="tablist">
+            @for (s of statusChips; track s) {
+                <button type="button" class="status-chip" [class.active]="status === s" (click)="setStatus(s)" [attr.data-test]="'chip-' + s">
+                    {{ s === "all" ? "All" : statusLabel[s] }}
+                    <span class="chip-count">{{ chipCount(s) }}</span>
+                </button>
+            }
+        </div>
+        <div class="filter-controls">
+            <p-iconfield>
+                <p-inputicon styleClass="pi pi-search" />
+                <input pInputText placeholder="Search name or code…" [(ngModel)]="search" (ngModelChange)="onSearchChange($event)" class="search-input" data-test="promo-search" />
+            </p-iconfield>
+            <p-select [options]="typeOptions" optionLabel="label" optionValue="value" [(ngModel)]="type" (onChange)="onFilterChange()" styleClass="filter-select" />
+            <p-select [options]="kindOptions" optionLabel="label" optionValue="value" [(ngModel)]="kind" (onChange)="onFilterChange()" styleClass="filter-select" />
+            <p-select [options]="sortOptions" optionLabel="label" optionValue="value" [(ngModel)]="sortBy" (onChange)="onFilterChange()" styleClass="filter-select" />
+            <p-button
+                [icon]="sortDir === 'asc' ? 'pi pi-sort-amount-up' : 'pi pi-sort-amount-down-alt'"
+                [pTooltip]="sortDir === 'asc' ? 'Ascending' : 'Descending'"
+                tooltipPosition="top"
+                severity="secondary"
+                [outlined]="true"
+                (onClick)="toggleSortDir()"
+            />
+        </div>
+    </div>
+
+    <div class="table-card">
+        <p-table
+            [value]="promotions"
+            [lazy]="true"
+            [loading]="loading"
+            [paginator]="true"
+            [rows]="itemsPerPage"
+            [rowsPerPageOptions]="[10, 20, 50]"
+            [totalRecords]="totalRecords"
+            (onLazyLoad)="onLazyLoad($event)"
+            [rowHover]="true"
+            [scrollable]="true"
+            scrollHeight="flex"
+            styleClass="promotions-table"
+        >
+            <ng-template #header>
+                <tr>
+                    <th style="min-width: 200px">Promotion</th>
+                    <th style="width: 170px">Code</th>
+                    <th style="min-width: 160px">Discount</th>
+                    <th style="width: 110px">Status</th>
+                    <th style="width: 150px">Uses</th>
+                    <th style="width: 110px" class="numeric">Revenue</th>
+                    <th style="width: 110px" class="numeric">Discount given</th>
+                    <th style="width: 150px">Valid</th>
+                    <th style="width: 84px"></th>
+                </tr>
+            </ng-template>
+
+            <ng-template #body let-p>
+                <tr class="clickable" (click)="openDetail(p)" data-test="promo-row">
+                    <td>
+                        <div class="name-cell">
+                            <span class="promo-name">
+                                {{ p.name }}
+                                @if (p.isSystem) {
+                                    <p-tag value="Built-in" severity="info" styleClass="mini-tag" />
+                                }
+                            </span>
+                            <span class="promo-desc">{{ p.description }}</span>
+                        </div>
+                    </td>
+                    <td>
+                        @if (p.codeKind === "shared") {
+                            <code class="code-badge">{{ p.code }}</code>
+                        } @else {
+                            <div class="personal-cell">
+                                <code class="code-badge muted">{{ p.codePrefix || "" }}••••</code>
+                                <span class="sub">{{ p.codesIssued }} personal code{{ p.codesIssued === 1 ? "" : "s" }}</span>
+                            </div>
+                        }
+                    </td>
+                    <td>
+                        <div class="discount-cell">
+                            <span class="discount-value">{{ value(p) }}</span>
+                            @if (conditions(p).length) {
+                                <span class="sub">{{ conditions(p).join(" · ") }}</span>
+                            }
+                        </div>
+                    </td>
+                    <td>
+                        <p-tag [value]="statusText(p)" [severity]="statusSev(p)" />
+                    </td>
+                    <td>
+                        <div class="usage-cell">
+                            <span>{{ p.usage.used }}{{ p.totalLimit ? " / " + p.totalLimit : "" }}</span>
+                            @if (p.totalLimit) {
+                                <p-progressbar [value]="usagePercent(p)" [showValue]="false" styleClass="usage-bar" />
+                            }
+                        </div>
+                    </td>
+                    <td class="numeric">{{ p.usage.revenue | currency }}</td>
+                    <td class="numeric">{{ p.usage.discountGiven | currency }}</td>
+                    <td class="date-cell">
+                        @if (!p.startsAt && !p.endsAt) {
+                            <span class="sub">No end date</span>
+                        } @else {
+                            {{ p.startsAt ? (p.startsAt | date: "MMM d") : "Now" }} – {{ p.endsAt ? (p.endsAt | date: "MMM d, y") : "no end" }}
+                        }
+                    </td>
+                    <td>
+                        <div class="action-btns">
+                            <p-button
+                                icon="pi pi-pencil"
+                                severity="secondary"
+                                [text]="true"
+                                [rounded]="true"
+                                size="small"
+                                pTooltip="Edit"
+                                tooltipPosition="top"
+                                (onClick)="openEdit(p, $event)"
+                            />
+                            <p-button
+                                icon="pi pi-ellipsis-v"
+                                severity="secondary"
+                                [text]="true"
+                                [rounded]="true"
+                                size="small"
+                                ariaLabel="More actions"
+                                (onClick)="openMenu(p, rowMenu, $event)"
+                                data-test="promo-menu"
+                            />
+                        </div>
+                    </td>
+                </tr>
+            </ng-template>
+
+            <ng-template #emptymessage>
+                <tr>
+                    <td colspan="9" class="empty-state">
+                        <i class="pi pi-ticket"></i>
+                        <span>No promotions found</span>
+                    </td>
+                </tr>
+            </ng-template>
+        </p-table>
+    </div>
+</div>
+
+<p-menu #rowMenu [model]="menuItems" [popup]="true" appendTo="body" />
+
+<p-dialog [visible]="!!confirm" [modal]="true" [closable]="false" [header]="confirm?.title ?? ''" [style]="{ width: '420px' }">
+    <p class="dialog-text">{{ confirm?.text }}</p>
+    <ng-template #footer>
+        <p-button label="Cancel" severity="secondary" [text]="true" (onClick)="confirm = null" />
+        <p-button [label]="confirm?.action ?? 'OK'" [severity]="confirm?.severity === 'danger' ? 'danger' : 'warn'" (onClick)="runConfirm()" data-test="confirm-action" />
+    </ng-template>
+</p-dialog>
+
+<app-promotion-form (saved)="onSaved($event)" />

@@ -6,6 +6,7 @@ import { AppError } from "../errors/AppError";
 
 interface ErrorBody {
     message: string;
+    [key: string]: unknown;
     errors?: { path: string; message: string }[];
 }
 
@@ -26,7 +27,7 @@ const isLegacyThrow = (err: unknown): err is LegacyThrow =>
 
 function classify(err: unknown): { status: number; body: ErrorBody } | null {
     if (err instanceof AppError) {
-        return { status: err.status, body: { message: err.message } };
+        return { status: err.status, body: { ...(err.details ?? {}), message: err.message } };
     }
 
     // Request validation (zod schemas in src/validation)

@@ -6,7 +6,18 @@ interface OrderItem {
     priceAtPurchase: number;
 }
 
-export const sendWelcomeEmail = async (to: string, discountCode: string): Promise<void> => {
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+// offer: the Welcome promotion's code and text (admins edit it), or null while the promotion is not live
+export const sendWelcomeEmail = async (to: string, offer: { code: string; text: string } | null): Promise<void> => {
+    const offerBlock = offer
+        ? `
+                <div style="background: #f9f9f9; border-radius: 8px; padding: 20px 24px; margin-bottom: 24px; text-align: center;">
+                    <p style="margin: 0 0 8px; font-size: 13px; color: #999; text-transform: uppercase; letter-spacing: 0.5px;">Your welcome discount</p>
+                    <p style="margin: 0 0 12px; font-size: 28px; font-weight: bold; letter-spacing: 4px; color: #1a1a1a;">${escapeHtml(offer.code)}</p>
+                    <p style="margin: 0; font-size: 14px; color: #555;">${escapeHtml(offer.text)}</p>
+                </div>`
+        : "";
     await transporter.sendMail({
         from: `"Shop" <${process.env.GMAIL_USER}>`,
         to,
@@ -17,12 +28,7 @@ export const sendWelcomeEmail = async (to: string, discountCode: string): Promis
                 <p style="margin: 0 0 24px; color: #555; line-height: 1.6;">
                     Your account has been created successfully. You can now browse products,
                     save addresses, and place orders.
-                </p>
-                <div style="background: #f9f9f9; border-radius: 8px; padding: 20px 24px; margin-bottom: 24px; text-align: center;">
-                    <p style="margin: 0 0 8px; font-size: 13px; color: #999; text-transform: uppercase; letter-spacing: 0.5px;">Your welcome discount</p>
-                    <p style="margin: 0 0 12px; font-size: 28px; font-weight: bold; letter-spacing: 4px; color: #1a1a1a;">${discountCode}</p>
-                    <p style="margin: 0; font-size: 14px; color: #555;">10% off your first order — valid for 30 days</p>
-                </div>
+                </p>${offerBlock}
                 <p style="margin: 0; color: #999; font-size: 13px;">
                     If you didn't create this account, you can safely ignore this email.
                 </p>

@@ -11,8 +11,10 @@ import { AddressService } from "../services/address.service";
 import { firstValueFrom, Subject, take, takeUntil } from "rxjs";
 import { FormsModule } from "@angular/forms";
 import { CartService } from "../services/cart.service";
-import { cartTotals } from "../models/cart.models";
+import { cartDiscount, cartTotals, checkoutConflict } from "../models/cart.models";
 import { Stripe, StripeCardElement } from "@stripe/stripe-js";
+import { DiscountBoxComponent } from "../discount-box/discount-box.component";
+import { discountSummaryLabel } from "../../shared/utils/discount.utils";
 
 @Component({
     selector: "app-process-order",
@@ -25,6 +27,7 @@ import { Stripe, StripeCardElement } from "@stripe/stripe-js";
         FloatLabel,
         InputTextModule,
         TooltipModule,
+        DiscountBoxComponent,
     ],
     templateUrl: "./process-order.component.html",
     styleUrl: "./process-order.component.scss",
@@ -47,10 +50,8 @@ export class ProcessOrderComponent implements OnInit, OnDestroy {
 
     // Subtotal / discount / total from the backend: the same calculation used for the Stripe charge.
     public totals: cartTotals | null = null;
-    public discountCodeInput = "";
-    public appliedDiscount: { code: string; percentage: number } | null = null;
-    public discountError: string | null = null;
-    public isValidatingCode = false;
+    public discount: cartDiscount | null = null;
+    public readonly summaryLabel = discountSummaryLabel;
 
     constructor(private addressService: AddressService, private cartService: CartService) {}
 
@@ -67,14 +68,10 @@ export class ProcessOrderComponent implements OnInit, OnDestroy {
         this.cartService.totals$.pipe(takeUntil(this.destroy$)).subscribe((totals) => {
             this.totals = totals;
         });
-        this.cartService.getCartProducts().pipe(take(1)).subscribe((res) => {
-            this.cartService.setTotals(res.totals);
-            if (res.discount) {
-                this.appliedDiscount = { code: res.discount.code, percentage: res.discount.percentage };
-                this.discountCodeInput = res.discount.code;
-            }
-            this.cartService.discountSubject$.next(res.discount ?? null);
+        this.cartService.discountSubject$.pipe(takeUntil(this.destroy$)).subscribe((d) => {
+            this.discount = d;
         });
+        this.cartService.refreshTotals(); // totals + the attached code, as the backend evaluates them
     }
 
     ngOnDestroy(): void {
@@ -95,43 +92,6 @@ export class ProcessOrderComponent implements OnInit, OnDestroy {
 
     onAddressCreate() {
         this.fetchAddresses();
-    }
-
-    applyDiscountCode() {
-        const code = this.discountCodeInput.trim().toUpperCase();
-        if (!code) return;
-
-        this.isValidatingCode = true;
-        this.discountError = null;
-        this.appliedDiscount = null;
-
-        this.cartService.validateDiscountCode(code).pipe(take(1)).subscribe({
-            next: (res) => {
-                this.appliedDiscount = { code: res.code, percentage: res.discountPercentage };
-                this.cartService.discountSubject$.next(this.appliedDiscount);
-                this.cartService.refreshTotals();
-                this.isValidatingCode = false;
-            },
-            error: (err) => {
-                this.discountError = err.error?.message ?? "Invalid discount code";
-                this.isValidatingCode = false;
-            },
-        });
-    }
-
-    removeDiscount() {
-        this.cartService.removeDiscountCode().pipe(take(1)).subscribe({
-            next: () => {
-                this.appliedDiscount = null;
-                this.discountCodeInput = "";
-                this.discountError = null;
-                this.cartService.discountSubject$.next(null);
-                this.cartService.refreshTotals();
-            },
-            error: (err) => {
-                this.discountError = err?.error?.message ?? "Failed to remove discount code. Please try again.";
-            },
-        });
     }
 
     onProceedToPayment() {
@@ -170,14 +130,16 @@ export class ProcessOrderComponent implements OnInit, OnDestroy {
     }
 
     async handlePayment() {
-        if (!this.stripe || !this.cardElement || !this.selectedAddress?.id || this.isProcessing) return;
+        if (!this.stripe || !this.cardElement || !this.selectedAddress?.id || this.isProcessing || !this.totals) return;
 
         this.isProcessing = true;
         this.cardError = null;
 
         try {
+            // The total shown above "Pay Now": the backend refuses (409) instead of charging a different amount
+            const expectedTotalCents = Math.round(this.totals.total * 100);
             const { clientSecret } = await firstValueFrom(
-                this.cartService.initiatePayment(this.selectedAddress.id)
+                this.cartService.initiatePayment(this.selectedAddress.id, expectedTotalCents)
             );
 
             const { error, paymentIntent } = await this.stripe.confirmCardPayment(clientSecret, {
@@ -190,14 +152,17 @@ export class ProcessOrderComponent implements OnInit, OnDestroy {
                 this.paymentComplete.emit();
             }
         } catch (err: any) {
-            const errors: string[] | undefined = err?.error?.errors;
-            const message = errors?.length ? errors.join(" ") : (err?.error?.message ?? "An unexpected error occurred");
-            if (err?.error?.message === "Your discount code has expired and has been removed.") {
-                this.appliedDiscount = null;
-                this.discountCodeInput = "";
-                this.cartService.discountSubject$.next(null);
+            const body = err?.error as (checkoutConflict & { errors?: string[] }) | undefined;
+            if (err?.status === 409 && (body?.code === "TOTAL_CHANGED" || body?.code === "DISCOUNT_UNAVAILABLE")) {
+                // Nothing was charged. Show the new total so the customer can decide, then they press Pay again.
+                this.cartService.refreshTotals();
+                const reason = body.discount?.message ?? (body.code === "DISCOUNT_UNAVAILABLE" ? body.message : null);
+                this.cardError =
+                    `Your total has changed${reason ? `: ${reason}` : "."} ` +
+                    `Nothing was charged. Please check the new total and press Pay Now again.`;
+            } else {
+                this.cardError = body?.errors?.length ? body.errors.join(" ") : (body?.message ?? "An unexpected error occurred");
             }
-            this.cardError = message;
         } finally {
             this.isProcessing = false;
         }

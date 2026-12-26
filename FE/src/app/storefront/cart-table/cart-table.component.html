@@ -109,7 +109,7 @@
         </div>
         @if (totals && totals.discount > 0) {
             <div class="summary-row discount">
-                <span>Discount ({{ totals.discountPercentage }}%)</span>
+                <span>{{ summaryLabel(totals, discount) }}</span>
                 <span>-{{ "$" + totals.discount.toFixed(2) }}</span>
             </div>
         }

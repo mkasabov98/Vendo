@@ -1,7 +1,8 @@
 import { Router } from "express";
-import { bulkUpdateCart, deleteProductFromCart, getAllProductsInCart, updateCartProduct, validateDiscountCode, removeDiscountCode } from "../../controllers/storefront/cart.controller";
+import { bulkUpdateCart, deleteProductFromCart, getAllProductsInCart, updateCartProduct, applyDiscountCode, removeDiscountCode } from "../../controllers/storefront/cart.controller";
 import { authenticate, requireRole } from "../../middlewares/authenticate.middleware";
 import { validate } from "../../middlewares/validate.middleware";
+import { discountCodeLimiter } from "../../middlewares/rateLimit.middleware";
 import { UserRoles } from "../../enums/user-enums.enum";
 import {
     bulkUpdateCartSchema,
@@ -18,7 +19,9 @@ const router = Router();
 router.use(authenticate, requireRole(UserRoles.User));
 
 router.post("/create-payment-intent", validate({ body: createPaymentIntentSchema }), createPaymentIntent);
-router.post("/validate-discount", validate({ body: validateDiscountSchema }), validateDiscountCode);
+// Apply a code. /validate-discount is the pre-promotions path, kept while older frontends are cached.
+router.post("/discount", discountCodeLimiter, validate({ body: validateDiscountSchema }), applyDiscountCode);
+router.post("/validate-discount", discountCodeLimiter, validate({ body: validateDiscountSchema }), applyDiscountCode);
 router.delete("/discount", removeDiscountCode);
 router.patch("/updateProduct", validate({ body: updateCartProductSchema }), updateCartProduct);
 router.patch("/updateCart", validate({ body: bulkUpdateCartSchema }), bulkUpdateCart);

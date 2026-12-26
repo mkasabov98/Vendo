@@ -32,6 +32,7 @@ export const authInterceptor: HttpInterceptorFn = (
     const publicRoutes = [
         `${environment.apiUrl}/auth`,
         `${environment.apiUrl}/products`,
+        `${environment.apiUrl}/banners`, // campaign banner, shown to guests too
     ];
 
     // Optional auth — attach JWT if present and valid, but never redirect

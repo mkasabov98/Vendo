@@ -40,3 +40,9 @@ export const loginAccountLimiter = limiter(
 
 // Registration, per IP: limits account/discount-code farming and welcome-email flooding.
 export const registerIpLimiter = limiter(ONE_HOUR, 5, "Too many accounts created from this network. Please try again later.");
+
+// Applying discount codes, per customer (the route is behind authenticate): stops guessing codes.
+// Normal use (a few codes, re-applying after cart changes) stays far below the limit.
+export const discountCodeLimiter = limiter(FIFTEEN_MINUTES, 20, "Too many discount code attempts. Please try again in 15 minutes.", {
+    keyGenerator: (req: Request) => `discount-user:${(req as Request & { user?: { id: number } }).user?.id ?? "anonymous"}`,
+});

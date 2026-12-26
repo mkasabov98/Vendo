@@ -21,6 +21,7 @@ import { AuthService } from "../../auth/services/auth.service";
 import { CartService } from "../services/cart.service";
 import { ToastService } from "../../shared/services/toast.service";
 import { CreateAddressComponent } from "../create-address/create-address.component";
+import { MyDiscountsComponent } from "../my-discounts/my-discounts.component";
 import { catchError, forkJoin, of, take } from "rxjs";
 
 @Component({
@@ -39,6 +40,7 @@ import { catchError, forkJoin, of, take } from "rxjs";
         PasswordModule,
         TooltipModule,
         CreateAddressComponent,
+        MyDiscountsComponent,
     ],
     providers: [ConfirmationService],
     templateUrl: "./profile.component.html",

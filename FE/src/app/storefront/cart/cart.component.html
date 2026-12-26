@@ -22,8 +22,18 @@
             @if (loggedUser.id === NO_USER.id) {
                 <div class="guest-cta-panel">
                     <i class="pi pi-lock"></i>
-                    <h3>Ready to check out?</h3>
-                    <p>Log in or create an account to complete your order.</p>
+                    <div class="guest-text">
+                        <h3>Ready to check out?</h3>
+                        <p>Log in or create an account to complete your order.</p>
+                    </div>
+                    <div class="guest-auth-buttons">
+                        <app-login #guestLogin />
+                        <app-register />
+                    </div>
+                    <div class="guest-discount">
+                        <span class="guest-discount-label">Have a discount code?</span>
+                        <app-discount-box [guest]="true" (loginRequired)="openLogin()" />
+                    </div>
                 </div>
             }
         </div>

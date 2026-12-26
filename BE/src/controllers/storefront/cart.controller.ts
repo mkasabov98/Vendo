@@ -4,10 +4,13 @@ import { User } from "../../models/user.model";
 import { Cart } from "../../models/cart.model";
 import { CartProduct } from "../../models/cartProduct.model";
 import { Product } from "../../models/product.model";
-import { DiscountCode } from "../../models/discountCode.model";
 import sequelize from "../../config/database";
 import { ProductCategory } from "../../models/category.model";
-import { computeCartTotals, toApiTotals } from "../../services/cartTotals.service";
+import { decideApply, formatUsd, isCartReason, reasonMessage } from "../../services/promotions/discountEngine";
+import { evaluateCode, findCode } from "../../services/promotions/promotion.service";
+import { loadCartView } from "../../services/cartView.service";
+import { normalizeCode } from "../../services/promotions/codes";
+import { BadRequestError } from "../../errors/AppError";
 
 // PATCH app/cart/updateProduct
 export const updateCartProduct = async (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -179,74 +182,67 @@ export const getAllProductsInCart = async (req: AuthRequest, res: Response, next
         if (!user) {
             throw { status: 404, message: "There is no user associated with that userId" };
         }
-        // Every customer has a cart; create it if the row is missing (e.g. older accounts)
-        await Cart.findOrCreate({ where: { userId } });
-        const userCart = (await Cart.findOne({
-            where: { userId },
-            include: [{ model: DiscountCode, as: "CartDiscount" }],
-        })) as Cart & { CartDiscount: DiscountCode | null };
-
-        const cartProducts = await CartProduct.findAll({
-            where: { cartId: userCart.id },
-            include: [
-                {
-                    model: Product,
-                    as: "Product",
-                    attributes: ["name", "finalPrice", "imageUrl", "stock", "starReview", "isActive"],
-                    include: [
-                        {
-                            model: ProductCategory,
-                            as: "ProductCategory",
-                            attributes: ["categoryName"],
-                        },
-                    ],
-                },
-            ],
-        });
-
-        const cartItems = cartProducts.map((x) => ({
-            productId: x.productId,
-            quantity: x.quantity,
-            stock: x.Product.stock,
-            starReview: x.Product.starReview,
-            name: x.Product!.name,
-            price: x.Product!.finalPrice,
-            imageUrl: x.Product!.imageUrl,
-            category: x.Product!.ProductCategory.categoryName,
-            isActive: x.Product!.isActive,
-        }));
-
-        const dc = userCart.CartDiscount;
-        const discount =
-            dc && !dc.used && new Date(dc.expirationDate) >= new Date()
-                ? { code: dc.code, percentage: Number(dc.discountPercentage) }
-                : null;
-
-        // Single source of truth for the money shown in the cart and charged at checkout
-        const totals = toApiTotals(computeCartTotals(cartItems, discount?.percentage ?? null));
-
+        const { items, discount, totals } = await loadCartView(userId);
         // totalPrice (= subtotal) kept for backwards compatibility
-        res.status(200).json({ items: cartItems, totalPrice: totals.subtotal, discount, totals });
+        res.status(200).json({ items, totalPrice: totals.subtotal, discount, totals });
     } catch (error) {
         next(error);
     }
 };
 
-// POST /app/cart/validate-discount
-export const validateDiscountCode = async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const { code } = req.body;
-
+// POST /app/cart/discount   (POST /app/cart/validate-discount is an alias for the pre-promotions frontend)
+// One code per order: the code that saves more on the current cart wins (PROMOTIONS-PLAN.md 2.4).
+export const applyDiscountCode = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    const userId = req.user.id;
     try {
-        const discountCode = await DiscountCode.findOne({ where: { code } });
+        const view = await loadCartView(userId);
+        const candidateCode = await findCode(req.body.code);
+        const candidate = candidateCode
+            ? await evaluateCode(candidateCode, userId, view.items, { ignoreOwnPending: true })
+            : null;
 
-        if (!discountCode) throw { status: 400, message: "Invalid discount code" };
-        if (discountCode.userId !== req.user.id) throw { status: 400, message: "Invalid discount code" };
-        if (discountCode.used) throw { status: 400, message: "This discount code has already been used" };
-        if (new Date(discountCode.expirationDate) < new Date()) throw { status: 400, message: "This discount code has expired" };
+        if (!candidate || (candidate.evaluation.eligible === false && !isCartReason(candidate.evaluation.reason))) {
+            const reason = candidate && candidate.evaluation.eligible === false ? candidate.evaluation.reason : "NOT_FOUND";
+            const data = candidate && candidate.evaluation.eligible === false ? candidate.evaluation.data : undefined;
+            throw new BadRequestError(reasonMessage(candidateCode?.code ?? normalizeCode(req.body.code), reason, data), { reason });
+        }
 
-        await Cart.update({ discountCodeId: discountCode.id }, { where: { userId: req.user.id } });
+        const current = view.evaluated;
+        const sameCode = current && current.code.id === candidate.code.id;
+        const decision = sameCode ? "keep" : decideApply(current?.evaluation ?? null, candidate.evaluation);
 
-        res.status(200).json({ valid: true, discountPercentage: Number(discountCode.discountPercentage), code: discountCode.code });
+        let message: string;
+        if (decision === "replace") {
+            await Cart.update({ discountCodeId: candidate.code.id }, { where: { id: view.cart.id } });
+            message =
+                candidate.evaluation.eligible === false
+                    ? reasonMessage(candidate.code.code, candidate.evaluation.reason, candidate.evaluation.data)
+                    : current?.evaluation.eligible
+                      ? `${candidate.code.code} saves you ${formatUsd(candidate.evaluation.discountCents)}, more than ${current.code.code}. We applied ${candidate.code.code}.`
+                      : `${candidate.code.code} applied: you save ${formatUsd(candidate.evaluation.discountCents)}.`;
+        } else if (sameCode) {
+            message = `${candidate.code.code} is already applied.`;
+        } else {
+            // keep: the current code saves at least as much (or the new one does not apply yet)
+            const savesNow = current.evaluation.eligible ? current.evaluation.discountCents : 0;
+            message =
+                candidate.evaluation.eligible === false
+                    ? `${current.code.code} stays applied. ${reasonMessage(candidate.code.code, candidate.evaluation.reason, candidate.evaluation.data)}`
+                    : `Your current code ${current.code.code} already saves you more (${formatUsd(savesNow)} vs ${formatUsd(candidate.evaluation.discountCents)}).`;
+        }
+
+        const updated = decision === "replace" ? await loadCartView(userId) : view;
+        const d = updated.discount;
+        res.status(200).json({
+            decision: sameCode ? "already_applied" : decision,
+            message,
+            discount: d,
+            totals: updated.totals,
+            // pre-promotions frontend reads these three
+            valid: !!d?.applied,
+            code: d?.code ?? null,
+            discountPercentage: d?.percentage ?? null,
+        });
     } catch (error) {
         next(error);
     }

@@ -1,0 +1,328 @@
+<p-drawer
+    [(visible)]="visible"
+    position="right"
+    [modal]="true"
+    [dismissible]="true"
+    [showCloseIcon]="false"
+    [style]="{ width: '620px' }"
+    styleClass="promotion-form-drawer"
+    (onHide)="onDrawerHide()"
+>
+    <ng-template #header>
+        <div class="drawer-header">
+            <span class="drawer-title">{{ drawerTitle }}</span>
+            <p-button icon="pi pi-times" severity="secondary" [text]="true" [rounded]="true" size="small" ariaLabel="Close" (onClick)="requestClose()" />
+        </div>
+    </ng-template>
+
+    <form [formGroup]="form" class="promo-form" data-test="promotion-form">
+        @if (used > 0) {
+            <div class="info-banner">
+                <i class="pi pi-info-circle"></i>
+                <span>
+                    Customers have used this promotion <strong>{{ used }}</strong> time{{ used === 1 ? "" : "s" }}. Paid orders keep their discount;
+                    changes to the discount or conditions apply to carts from now on.
+                    @if (editing?.codeKind === "personal") {
+                        Codes already issued keep the terms they were issued with.
+                    }
+                </span>
+            </div>
+        } @else if (editing?.codeKind === "personal" && (editing?.codesIssued ?? 0) > 0) {
+            <div class="info-banner">
+                <i class="pi pi-info-circle"></i>
+                <span><strong>{{ editing?.codesIssued }}</strong> codes were already issued. They keep their terms; changes apply to codes issued from now on.</span>
+            </div>
+        }
+
+        <!-- Basics -->
+        <section class="form-section">
+            <h4 class="section-title">Basics</h4>
+            <div class="form-field">
+                <label for="pf-name">Internal name <span class="required">*</span></label>
+                <input pInputText id="pf-name" formControlName="name" placeholder="e.g. Christmas 2026" class="full-width" />
+                <small class="hint">Only admins see this.</small>
+                @if (fieldError("name"); as e) {
+                    <small class="field-error">{{ e }}</small>
+                }
+            </div>
+            <div class="form-field">
+                <label for="pf-desc">Customer-facing description <span class="required">*</span></label>
+                <input pInputText id="pf-desc" formControlName="description" placeholder="e.g. $20 off orders of $100 or more" class="full-width" />
+                <small class="hint">Shown in the cart, the code list at checkout and My Discounts.</small>
+                @if (fieldError("description"); as e) {
+                    <small class="field-error">{{ e }}</small>
+                }
+            </div>
+        </section>
+
+        <!-- Code -->
+        <section class="form-section">
+            <h4 class="section-title">Code</h4>
+            <div class="form-field">
+                <span
+                    [pTooltip]="editing?.locked?.codeKind ? (editing?.isSystem ? 'The Welcome offer always uses personal codes.' : 'Locked: customers already used this promotion. Duplicate it to change this.') : ''"
+                    tooltipPosition="top"
+                >
+                    <p-selectbutton [options]="kindOptions" optionLabel="label" optionValue="value" formControlName="codeKind" [allowEmpty]="false" data-test="pf-kind" />
+                </span>
+                <small class="hint">
+                    @if (kind === "shared") {
+                        One code for everyone (e.g. XMAS20). Share it on a banner or in a newsletter.
+                    } @else {
+                        Each customer gets their own unique code (issued on the promotion's page, or automatically for the Welcome offer).
+                    }
+                </small>
+            </div>
+
+            @if (kind === "shared") {
+                <div class="form-field">
+                    <label for="pf-code">Code <span class="required">*</span></label>
+                    <div class="code-row">
+                        <input pInputText id="pf-code" formControlName="code" placeholder="XMAS20" class="full-width code-input" data-test="pf-code" />
+                        <p-button
+                            label="Generate"
+                            icon="pi pi-sync"
+                            severity="secondary"
+                            [outlined]="true"
+                            [disabled]="form.get('code')?.disabled"
+                            (onClick)="generateCode()"
+                        />
+                    </div>
+                    @if (editing?.locked?.code) {
+                        <small class="hint locked"><i class="pi pi-lock"></i> Locked: customers already used this code.</small>
+                    } @else {
+                        <small class="hint">3–32 characters: letters, digits and -. Customers can type it in any case.</small>
+                    }
+                    @if (fieldError("code"); as e) {
+                        <small class="field-error">{{ e }}</small>
+                    }
+                </div>
+            } @else {
+                <div class="form-row">
+                    <div class="form-field">
+                        <label for="pf-prefix">Code prefix</label>
+                        <input pInputText id="pf-prefix" formControlName="codePrefix" placeholder="VIP-" class="full-width code-input" />
+                        <small class="hint">Codes look like {{ (form.get("codePrefix")?.value || "").toUpperCase() }}3F9A1C2B</small>
+                        @if (fieldError("codePrefix"); as e) {
+                            <small class="field-error">{{ e }}</small>
+                        }
+                    </div>
+                    <div class="form-field">
+                        <label for="pf-validity">Each code valid for <span class="required">*</span></label>
+                        <p-inputnumber inputId="pf-validity" formControlName="validityDays" suffix=" days" [min]="1" [max]="3650" [style]="{ width: '100%' }" />
+                        @if (fieldError("validityDays"); as e) {
+                            <small class="field-error">{{ e }}</small>
+                        }
+                    </div>
+                </div>
+            }
+        </section>
+
+        <!-- Discount -->
+        <section class="form-section">
+            <h4 class="section-title">Discount</h4>
+            <div class="form-field">
+                <span [pTooltip]="editing?.locked?.discountType ? 'Locked: customers already used this promotion. Duplicate it to change this.' : ''" tooltipPosition="top">
+                    <p-selectbutton [options]="typeOptions" optionLabel="label" optionValue="value" formControlName="discountType" [allowEmpty]="false" data-test="pf-type" />
+                </span>
+            </div>
+
+            @if (type === "percent") {
+                <div class="form-row">
+                    <div class="form-field">
+                        <label for="pf-pct">Percentage off <span class="required">*</span></label>
+                        <p-inputnumber inputId="pf-pct" formControlName="percentOff" suffix="%" [min]="1" [max]="90" [maxFractionDigits]="2" placeholder="10%" [style]="{ width: '100%' }" />
+                        @if (fieldError("percentOff"); as e) {
+                            <small class="field-error">{{ e }}</small>
+                        }
+                    </div>
+                    <div class="form-field">
+                        <label for="pf-cap">Maximum discount</label>
+                        <p-inputnumber inputId="pf-cap" formControlName="maxDiscount" mode="currency" currency="USD" [min]="0.01" placeholder="No cap" [style]="{ width: '100%' }" />
+                        <small class="hint">Optional cap, e.g. "20% off, up to $50".</small>
+                    </div>
+                </div>
+            } @else {
+                <div class="form-row">
+                    <div class="form-field">
+                        <label for="pf-amount">Amount off <span class="required">*</span></label>
+                        <p-inputnumber inputId="pf-amount" formControlName="amountOff" mode="currency" currency="USD" [min]="0.01" placeholder="$20.00" [style]="{ width: '100%' }" />
+                        @if (fieldError("amountOff"); as e) {
+                            <small class="field-error">{{ e }}</small>
+                        }
+                    </div>
+                    <div class="form-field highlight" data-test="pf-min-required">
+                        <label for="pf-min">Minimum order <span class="required">*</span></label>
+                        <p-inputnumber inputId="pf-min" formControlName="minSubtotal" mode="currency" currency="USD" [min]="0.01" placeholder="$100.00" [style]="{ width: '100%' }" />
+                        <small class="hint">Required for fixed amounts; must be higher than the amount.</small>
+                        @if (fieldError("minSubtotal"); as e) {
+                            <small class="field-error">{{ e }}</small>
+                        } @else if (form.errors?.["minNotAboveAmount"] && form.get("minSubtotal")?.touched) {
+                            <small class="field-error">Must be higher than the amount off</small>
+                        }
+                    </div>
+                </div>
+                @if (halfWarning) {
+                    <div class="warn-banner" data-test="pf-half-warning">
+                        <i class="pi pi-exclamation-triangle"></i>
+                        <span>The discount is more than half of the minimum order.</span>
+                    </div>
+                }
+            }
+
+            <!-- Margin warning (warning only, never blocks saving) -->
+            @if (margin) {
+                @if (margin.belowCost > 0) {
+                    <div class="warn-banner margin" data-test="pf-margin-warning">
+                        <i class="pi pi-exclamation-triangle"></i>
+                        <div>
+                            <strong>{{ margin.belowCost }} of {{ margin.totalActive }} active products would sell below cost</strong>
+                            @if (type === "fixed") {
+                                <span> (judged at the minimum order: {{ margin.effectivePercent }}% off)</span>
+                            }
+                            <ul>
+                                @for (p of margin.products.slice(0, 5); track p.id) {
+                                    <li>{{ p.name }}: {{ p.priceAfter | currency }} vs cost {{ p.supplyPrice | currency }}</li>
+                                }
+                            </ul>
+                        </div>
+                    </div>
+                } @else {
+                    <div class="ok-banner" data-test="pf-margin-ok">
+                        <i class="pi pi-check-circle"></i>
+                        <span>No active product sells below cost with this discount.</span>
+                    </div>
+                }
+            }
+        </section>
+
+        <!-- Conditions -->
+        <section class="form-section">
+            <h4 class="section-title">Conditions</h4>
+            <div class="form-row">
+                @if (type === "percent") {
+                    <div class="form-field">
+                        <label for="pf-min-p">Minimum order</label>
+                        <p-inputnumber inputId="pf-min-p" formControlName="minSubtotal" mode="currency" currency="USD" [min]="0.01" placeholder="None" [style]="{ width: '100%' }" />
+                    </div>
+                }
+                <div class="form-field">
+                    <label for="pf-items">Minimum items</label>
+                    <p-inputnumber inputId="pf-items" formControlName="minItems" [min]="1" [max]="1000" placeholder="None" [style]="{ width: '100%' }" />
+                    <small class="hint">Units in the cart, e.g. "buy 3 or more".</small>
+                </div>
+            </div>
+            <div class="toggle-row">
+                <p-toggleswitch formControlName="firstOrderOnly" inputId="pf-first" />
+                <label for="pf-first">First order only</label>
+            </div>
+            <div class="form-row">
+                <div class="form-field">
+                    <label for="pf-aud">Customer group</label>
+                    <p-select inputId="pf-aud" [options]="audienceOptions" optionLabel="label" optionValue="value" formControlName="audience" [style]="{ width: '100%' }" />
+                </div>
+                @if (audience === "new") {
+                    <div class="form-field">
+                        <label for="pf-aud-days">Registered within <span class="required">*</span></label>
+                        <p-inputnumber inputId="pf-aud-days" formControlName="audienceDays" suffix=" days" [min]="1" [style]="{ width: '100%' }" />
+                        @if (fieldError("audienceDays"); as e) {
+                            <small class="field-error">{{ e }}</small>
+                        }
+                    </div>
+                } @else if (audience === "inactive") {
+                    <div class="form-field">
+                        <label for="pf-aud-days">No order in the last <span class="required">*</span></label>
+                        <p-inputnumber inputId="pf-aud-days" formControlName="audienceDays" suffix=" days" [min]="1" [style]="{ width: '100%' }" />
+                        <small class="hint">Customers who ordered before, but not recently.</small>
+                        @if (fieldError("audienceDays"); as e) {
+                            <small class="field-error">{{ e }}</small>
+                        }
+                    </div>
+                } @else if (audience === "top_spenders") {
+                    <div class="form-field">
+                        <label for="pf-aud-spent">Spent at least <span class="required">*</span></label>
+                        <p-inputnumber inputId="pf-aud-spent" formControlName="audienceMinSpent" mode="currency" currency="USD" [min]="0.01" [style]="{ width: '100%' }" />
+                        @if (fieldError("audienceMinSpent"); as e) {
+                            <small class="field-error">{{ e }}</small>
+                        }
+                    </div>
+                }
+            </div>
+        </section>
+
+        <!-- Limits -->
+        <section class="form-section">
+            <h4 class="section-title">Limits</h4>
+            <div class="form-row">
+                <div class="form-field">
+                    <label for="pf-total">Total uses</label>
+                    <p-inputnumber inputId="pf-total" formControlName="totalLimit" [min]="1" placeholder="Unlimited" [style]="{ width: '100%' }" />
+                    @if (used > 0) {
+                        <small class="hint">Used {{ used }} time{{ used === 1 ? "" : "s" }} so far (minimum).</small>
+                    }
+                    @if (fieldError("totalLimit"); as e) {
+                        <small class="field-error">{{ e }}</small>
+                    }
+                </div>
+                <div class="form-field">
+                    <label for="pf-per">Uses per customer <span class="required">*</span></label>
+                    <p-inputnumber inputId="pf-per" formControlName="perCustomerLimit" [min]="1" [max]="1000" [style]="{ width: '100%' }" />
+                    @if (fieldError("perCustomerLimit"); as e) {
+                        <small class="field-error">{{ e }}</small>
+                    }
+                </div>
+            </div>
+        </section>
+
+        <!-- Schedule -->
+        <section class="form-section">
+            <h4 class="section-title">Schedule</h4>
+            <div class="form-row">
+                <div class="form-field">
+                    <label for="pf-start">Starts</label>
+                    <p-datepicker inputId="pf-start" formControlName="startsAt" [showTime]="true" hourFormat="24" [showClear]="true" placeholder="When published" appendTo="body" [style]="{ width: '100%' }" />
+                </div>
+                <div class="form-field">
+                    <label for="pf-end">Ends</label>
+                    <p-datepicker inputId="pf-end" formControlName="endsAt" [showTime]="true" hourFormat="24" [showClear]="true" placeholder="No end date" appendTo="body" [style]="{ width: '100%' }" />
+                    @if (fieldError("endsAt"); as e) {
+                        <small class="field-error">{{ e }}</small>
+                    } @else if (form.errors?.["endBeforeStart"]) {
+                        <small class="field-error">Must be after the start</small>
+                    }
+                </div>
+            </div>
+            <small class="hint">Times are in your local time zone.</small>
+        </section>
+
+        @if (kind === "shared") {
+            <section class="form-section">
+                <h4 class="section-title">Visibility</h4>
+                <div class="toggle-row">
+                    <p-toggleswitch formControlName="showInMyDiscounts" inputId="pf-show" />
+                    <label for="pf-show">Show to all customers in My Discounts and the checkout code list</label>
+                </div>
+            </section>
+        }
+    </form>
+
+    <ng-template #footer>
+        <div class="drawer-footer">
+            <p-button label="Cancel" severity="secondary" [text]="true" (onClick)="requestClose()" />
+            @if (mode === "create") {
+                <p-button label="Save as draft" severity="secondary" [outlined]="true" [loading]="saving === 'draft'" [disabled]="!!saving" (onClick)="submit('draft')" data-test="pf-save-draft" />
+                <p-button label="Create & publish" icon="pi pi-send" [loading]="saving === 'publish'" [disabled]="!!saving" (onClick)="submit('publish')" data-test="pf-publish" />
+            } @else {
+                <p-button label="Save changes" icon="pi pi-check" [loading]="saving === 'save'" [disabled]="!!saving" (onClick)="submit('save')" data-test="pf-save" />
+            }
+        </div>
+    </ng-template>
+</p-drawer>
+
+<p-dialog [(visible)]="showDiscardConfirm" [modal]="true" [closable]="false" header="Discard changes?" [style]="{ width: '380px' }">
+    <p class="dialog-text">You have unsaved changes. Close without saving?</p>
+    <ng-template #footer>
+        <p-button label="Keep editing" severity="secondary" [text]="true" (onClick)="showDiscardConfirm = false" />
+        <p-button label="Discard" severity="danger" (onClick)="confirmDiscard()" />
+    </ng-template>
+</p-dialog>

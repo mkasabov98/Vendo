@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit } from "@angular/core";
+import { Component, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { CartTableComponent } from "../cart-table/cart-table.component";
 import { ProcessOrderComponent } from "../process-order/process-order.component";
 import { AuthService } from "../../auth/services/auth.service";
@@ -8,16 +8,21 @@ import { Subject, takeUntil } from "rxjs";
 import { CartService } from "../services/cart.service";
 import { ButtonModule } from "primeng/button";
 import { Router, RouterLink } from "@angular/router";
+import { DiscountBoxComponent } from "../discount-box/discount-box.component";
+import { LoginComponent } from "../../auth/login/login.component";
+import { RegisterComponent } from "../../auth/register/register.component";
 
 @Component({
     selector: "app-cart",
-    imports: [CartTableComponent, ProcessOrderComponent, ButtonModule, RouterLink],
+    imports: [CartTableComponent, ProcessOrderComponent, ButtonModule, RouterLink, DiscountBoxComponent, LoginComponent, RegisterComponent],
     templateUrl: "./cart.component.html",
     styleUrl: "./cart.component.scss",
     standalone: true,
 })
 export class CartComponent implements OnInit, OnDestroy {
     private destroy$ = new Subject<void>();
+
+    @ViewChild("guestLogin") guestLogin?: LoginComponent;
 
     public NO_USER = NO_USER;
     public loggedUser: loggedUser = NO_USER;
@@ -38,6 +43,11 @@ export class CartComponent implements OnInit, OnDestroy {
             this.cartItems = res;
             this.showStepper = res > 0;
         });
+    }
+
+    // A guest entered a discount code: it is saved and applied right after login (login.component.ts)
+    openLogin() {
+        if (this.guestLogin) this.guestLogin.visible = true;
     }
 
     onPaymentComplete() {
