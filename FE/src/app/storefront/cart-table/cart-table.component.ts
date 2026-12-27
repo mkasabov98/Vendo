@@ -19,10 +19,12 @@ import { TagModule } from "primeng/tag";
 import { TooltipModule } from "primeng/tooltip";
 import { getInventoryStatus, getInventorySeverity } from "../../shared/utils/stock.utils";
 import { BreakpointObserver } from "@angular/cdk/layout";
+import { LoadErrorComponent } from "../../shared/components/load-error/load-error.component";
+import { failureText } from "../../shared/errors/failure";
 
 @Component({
     selector: "app-cart-table",
-    imports: [TableModule, ConfirmDialogModule, DrawerModule, ButtonModule, TagModule, TooltipModule],
+    imports: [TableModule, ConfirmDialogModule, DrawerModule, ButtonModule, TagModule, TooltipModule, LoadErrorComponent],
     providers: [ConfirmationService],
     templateUrl: "./cart-table.component.html",
     styleUrl: "./cart-table.component.scss",
@@ -38,6 +40,7 @@ export class CartTableComponent implements OnInit, OnDestroy {
     public loggedUser: loggedUser = NO_USER;
     public readonly NO_USER = NO_USER;
     public isMobile = false;
+    public loadError: string | null = null;
     public mobileConfirmVisible = false;
     private pendingRemoveProductId: number | null = null;
 
@@ -84,6 +87,7 @@ export class CartTableComponent implements OnInit, OnDestroy {
         });
 
         this.cartService.cartSynced$.pipe(takeUntil(this.destroy$)).subscribe((data) => {
+            this.loadError = null;
             this.products = data.items.map((x) => ({
                 ...x,
                 inventoryStatus: getInventoryStatus(x.stock),
@@ -97,6 +101,7 @@ export class CartTableComponent implements OnInit, OnDestroy {
     }
 
     fetchCartProducts() {
+        this.loadError = null;
         if (this.loggedUser.id === -1) {
             const products: { productId: number; productQuantity: number }[] = JSON.parse(localStorage.getItem("localCart") || "[]");
             this.productsService
@@ -124,6 +129,7 @@ export class CartTableComponent implements OnInit, OnDestroy {
                         this.cartService.unavailableItems$.next(this.hasUnavailableItems);
                     },
                     (err) => {
+                        this.loadError = failureText(err);
                         this.toastService.show(err.error.message, "warn");
                     }
                 );
@@ -153,6 +159,7 @@ export class CartTableComponent implements OnInit, OnDestroy {
                         this.cartService.unavailableItems$.next(this.hasUnavailableItems);
                     },
                     (err) => {
+                        this.loadError = failureText(err);
                         this.toastService.show(err.error.message, "warn");
                     }
                 );

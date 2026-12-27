@@ -1,5 +1,6 @@
 import { QueryTypes } from "sequelize";
 import sequelize from "./database";
+import { logger } from "../lib/logger";
 
 // Interim automatic schema updates (DB_SYNC=true) until versioned migrations replace this
 // (see MIGRATIONS-PLAN.md).
@@ -34,10 +35,11 @@ export async function syncSchema(): Promise<void> {
 
     await applyColumnFixups();
 
-    if (skipped.length > 0) {
-        console.warn(
-            `[schema-sync] Columns exist in the database but not in the models; NOT dropped (data kept): ${skipped.join(", ")}. ` +
-                `Drop them manually once you are sure they are no longer needed.`,
+    // One line per column: a list would be cut at the field length limit.
+    for (const column of skipped) {
+        logger.warn(
+            { event: "schema.column_not_dropped", columns: column },
+            "Column is not in the models; NOT dropped (data kept). Drop it manually once it is no longer needed",
         );
     }
 }
@@ -66,7 +68,7 @@ async function applyColumnFixups(): Promise<void> {
         const isNullable = rows[0].IS_NULLABLE === "YES";
         if (isNullable !== fix.wantNullable) {
             await sequelize.query(fix.sql);
-            console.log(`[schema-sync] applied column fix: ${fix.table}.${fix.column} nullable=${fix.wantNullable}`);
+            logger.info({ event: "schema.column_fixed", columns: `${fix.table}.${fix.column}` }, "Applied a column fix");
         }
     }
 }

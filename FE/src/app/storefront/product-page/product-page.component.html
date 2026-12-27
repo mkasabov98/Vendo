@@ -8,6 +8,8 @@
             <p>It may have been removed or is temporarily out of service.</p>
             <p-button label="Back to Shop" icon="pi pi-arrow-left" routerLink="/vendo" />
         </div>
+    } @else if (loadError) {
+        <app-load-error title="We couldn't load this product" [detail]="loadError" (retry)="retry()" />
     } @else if (loadingProduct) {
         <div class="hero-skeleton">
             <div class="skeleton-img-col">
@@ -132,6 +134,8 @@
                                     <p-skeleton height="96px" borderRadius="12px" />
                                 }
                             </div>
+                        } @else if (reviewsError) {
+                            <app-load-error title="We couldn't load the reviews" [detail]="reviewsError" (retry)="retry()" />
                         } @else {
 
                             <!-- Rating overview card -->

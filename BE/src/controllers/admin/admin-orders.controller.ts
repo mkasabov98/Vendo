@@ -5,6 +5,9 @@ import sequelize from "../../config/database";
 import { OrderStatuses, allowedTransitions } from "../../enums/order-enums.enum";
 import { transitionOrder } from "../../services/orders.service";
 import { OrderStatusHistory } from "../../models/orderStatusHistory.model";
+import { lookup } from "../../lib/lookup";
+import { BadRequestError } from "../../errors/AppError";
+import { fitsInSql } from "../../validation/query.schemas";
 
 // GET /app/admin/orders
 export const getAdminOrders = async (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -20,13 +23,14 @@ export const getAdminOrders = async (req: AuthRequest, res: Response, next: Next
         const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
         if (dateFrom && !ISO_DATE.test(dateFrom)) throw { status: 400, message: "Invalid dateFrom format (expected YYYY-MM-DD)" };
         if (dateTo && !ISO_DATE.test(dateTo)) throw { status: 400, message: "Invalid dateTo format (expected YYYY-MM-DD)" };
+        if (!fitsInSql(offset)) throw new BadRequestError("Invalid request: pageNumber - is out of range");
 
         const sortByMap: Record<string, string> = {
             createdAt: "o.createdAt",
             totalAmount: "o.totalAmount",
             status: "o.status",
         };
-        const sortColumn = sortByMap[(req.query.sortBy as string) ?? ""] ?? "o.createdAt";
+        const sortColumn = lookup(sortByMap, req.query.sortBy) ?? "o.createdAt";
         const sortDir = (req.query.sortDir as string) === "asc" ? "ASC" : "DESC";
 
         const conditions: string[] = ["1=1"];

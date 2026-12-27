@@ -5,6 +5,7 @@ import { UserRoles } from "../../enums/user-enums.enum";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import { sendWelcomeEmail } from "../../services/email.service";
+import { logger } from "../../lib/logger";
 import { issueToken } from "../../services/token.service";
 import { ConflictError, UnauthorizedError } from "../../errors/AppError";
 import { ensureSystemPromotions } from "../../services/promotions/bootstrap";
@@ -38,7 +39,7 @@ export const registerUser = async (req: Request, res: Response, next: NextFuncti
                 : null;
 
             sendWelcomeEmail(newUser.email, offer).catch((err) =>
-                console.error("Failed to send welcome email:", err)
+                logger.error({ event: "email.welcome_failed", userId: newUser.id, err }, "Welcome e-mail failed"),
             );
             return res.status(201).json(newUser); // User.toJSON() omits the password hash
         }

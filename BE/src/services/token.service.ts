@@ -3,6 +3,9 @@ import { User } from "../models/user.model";
 import { UserRoles } from "../enums/user-enums.enum";
 import { UnauthorizedError } from "../errors/AppError";
 
+// Without it every token is rejected with a normal 401, so all users silently look logged out.
+if (!process.env.JWT_SECRET?.trim()) throw new Error("JWT_SECRET is not set — server cannot start without it");
+
 const TOKEN_TTL_SECONDS = 3600;
 
 interface TokenPayload {
@@ -28,7 +31,14 @@ export function issueToken(user: Pick<User, "id" | "role" | "email" | "tokenVers
 // role takes effect on the next request instead of when the token expires.
 // Throws jsonwebtoken errors (mapped to 401 by errorHandler) or UnauthorizedError.
 export async function verifyToken(token: string): Promise<AuthenticatedUser> {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as TokenPayload;
+    let decoded: TokenPayload;
+    try {
+        decoded = jwt.verify(token, process.env.JWT_SECRET!) as TokenPayload;
+    } catch (err) {
+        // jsonwebtoken parses the payload before checking the signature: anyone can send one that is not JSON.
+        if (err instanceof SyntaxError) throw new jwt.JsonWebTokenError("Malformed token");
+        throw err;
+    }
 
     const user = await User.findByPk(decoded.id, { attributes: ["id", "role", "email", "tokenVersion"] });
     // Tokens issued before this check existed have no "tv": treat them as version 0, so they

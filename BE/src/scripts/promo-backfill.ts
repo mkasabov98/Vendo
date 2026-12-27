@@ -5,6 +5,7 @@ import "dotenv/config";
 import sequelize from "../config/database";
 import "../models/index";
 import { backfillPromotions } from "../services/promotions/bootstrap";
+import { formatError } from "../lib/sanitize";
 
 backfillPromotions()
     .then(async (report) => {
@@ -12,7 +13,7 @@ backfillPromotions()
         await sequelize.close();
     })
     .catch(async (err) => {
-        console.error("Promotions backfill failed:", err);
+        console.error("Promotions backfill failed:", formatError(err));
         await sequelize.close();
         process.exit(1);
     });

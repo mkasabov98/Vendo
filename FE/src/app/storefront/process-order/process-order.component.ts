@@ -15,6 +15,10 @@ import { cartDiscount, cartTotals, checkoutConflict } from "../models/cart.model
 import { Stripe, StripeCardElement } from "@stripe/stripe-js";
 import { DiscountBoxComponent } from "../discount-box/discount-box.component";
 import { discountSummaryLabel } from "../../shared/utils/discount.utils";
+import { HttpErrorResponse } from "@angular/common/http";
+import { LoadErrorComponent } from "../../shared/components/load-error/load-error.component";
+import { failureText } from "../../shared/errors/failure";
+import { report } from "../../shared/monitoring/monitoring";
 
 @Component({
     selector: "app-process-order",
@@ -28,6 +32,7 @@ import { discountSummaryLabel } from "../../shared/utils/discount.utils";
         InputTextModule,
         TooltipModule,
         DiscountBoxComponent,
+        LoadErrorComponent,
     ],
     templateUrl: "./process-order.component.html",
     styleUrl: "./process-order.component.scss",
@@ -47,6 +52,7 @@ export class ProcessOrderComponent implements OnInit, OnDestroy {
     public isProcessing = false;
     public cardComplete = false;
     public cardError: string | null = null;
+    public addressesError: string | null = null;
 
     // Subtotal / discount / total from the backend: the same calculation used for the Stripe charge.
     public totals: cartTotals | null = null;
@@ -81,12 +87,16 @@ export class ProcessOrderComponent implements OnInit, OnDestroy {
     }
 
     fetchAddresses() {
+        this.addressesError = null;
         this.addressService
             .getAddresses()
             .pipe(take(1))
-            .subscribe((res) => {
-                this.addresses = res;
-                this.selectedAddress = res.find((a) => a.isDefault) ?? null;
+            .subscribe({
+                next: (res) => {
+                    this.addresses = res;
+                    this.selectedAddress = res.find((a) => a.isDefault) ?? null;
+                },
+                error: (err) => (this.addressesError = failureText(err)),
             });
     }
 
@@ -135,12 +145,13 @@ export class ProcessOrderComponent implements OnInit, OnDestroy {
         this.isProcessing = true;
         this.cardError = null;
 
+        let orderId: number | undefined;
         try {
             // The total shown above "Pay Now": the backend refuses (409) instead of charging a different amount
             const expectedTotalCents = Math.round(this.totals.total * 100);
-            const { clientSecret } = await firstValueFrom(
-                this.cartService.initiatePayment(this.selectedAddress.id, expectedTotalCents)
-            );
+            const intent = await firstValueFrom(this.cartService.initiatePayment(this.selectedAddress.id, expectedTotalCents));
+            orderId = intent.orderId;
+            const { clientSecret } = intent;
 
             const { error, paymentIntent } = await this.stripe.confirmCardPayment(clientSecret, {
                 payment_method: { card: this.cardElement },
@@ -148,10 +159,17 @@ export class ProcessOrderComponent implements OnInit, OnDestroy {
 
             if (error) {
                 this.cardError = error.message ?? "Payment failed";
+                // A declined or mistyped card is normal. The other types mean our setup or Stripe is broken.
+                if (error.type !== "card_error" && error.type !== "validation_error") {
+                    // type and code only: the message can quote what the customer typed
+                    report(new Error(`Stripe ${error.type} ${error.code ?? ""}`.trim()), { event: "checkout.confirm_failed", orderId: String(orderId) });
+                }
             } else if (paymentIntent?.status === "succeeded") {
                 this.paymentComplete.emit();
             }
         } catch (err: any) {
+            // API errors are reported by apiFailureInterceptor. Anything else used to be swallowed here.
+            if (!(err instanceof HttpErrorResponse)) report(err, { event: "checkout.failed", ...(orderId && { orderId: String(orderId) }) });
             const body = err?.error as (checkoutConflict & { errors?: string[] }) | undefined;
             if (err?.status === 409 && (body?.code === "TOTAL_CHANGED" || body?.code === "DISCOUNT_UNAVAILABLE")) {
                 // Nothing was charged. Show the new total so the customer can decide, then they press Pay again.

@@ -147,11 +147,14 @@ export class AdminProductsComponent implements OnInit, OnDestroy {
         this.adminCategoriesService
             .getCategories()
             .pipe(take(1))
-            .subscribe((cats) => {
-                this.categoryOptions = cats.map((c) => ({
-                    label: c.isActive ? c.categoryName : `${c.categoryName} (Inactive)`,
-                    value: c.id,
-                }));
+            .subscribe({
+                next: (cats) => {
+                    this.categoryOptions = cats.map((c) => ({
+                        label: c.isActive ? c.categoryName : `${c.categoryName} (Inactive)`,
+                        value: c.id,
+                    }));
+                },
+                error: () => this.toastService.show("Failed to load categories", "error"),
             });
 
         this.searchSubject.pipe(debounceTime(400), distinctUntilChanged(), takeUntil(this.destroy$)).subscribe(() => this.resetAndLoad());

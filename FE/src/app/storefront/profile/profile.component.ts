@@ -23,6 +23,8 @@ import { ToastService } from "../../shared/services/toast.service";
 import { CreateAddressComponent } from "../create-address/create-address.component";
 import { MyDiscountsComponent } from "../my-discounts/my-discounts.component";
 import { catchError, forkJoin, of, take } from "rxjs";
+import { LoadErrorComponent } from "../../shared/components/load-error/load-error.component";
+import { failureText } from "../../shared/errors/failure";
 
 @Component({
     selector: "app-profile",
@@ -41,6 +43,7 @@ import { catchError, forkJoin, of, take } from "rxjs";
         TooltipModule,
         CreateAddressComponent,
         MyDiscountsComponent,
+        LoadErrorComponent,
     ],
     providers: [ConfirmationService],
     templateUrl: "./profile.component.html",
@@ -52,6 +55,8 @@ export class ProfileComponent implements OnInit {
     public addresses: address[] = [];
     public isLoading = true;
     public addressesLoading = true;
+    public ordersError: string | null = null;
+    public addressesError: string | null = null;
     public reOrderingId: number | null = null;
     public isSettingDefaultId: number | null = null;
 
@@ -87,6 +92,13 @@ export class ProfileComponent implements OnInit {
     ) {}
 
     ngOnInit(): void {
+        this.fetchOrders();
+        this.fetchAddresses();
+    }
+
+    fetchOrders() {
+        this.isLoading = true;
+        this.ordersError = null;
         this.orderService
             .getOrders()
             .pipe(take(1))
@@ -95,15 +107,16 @@ export class ProfileComponent implements OnInit {
                     this.orders = orders;
                     this.isLoading = false;
                 },
-                error: () => {
+                error: (err) => {
                     this.isLoading = false;
+                    this.ordersError = failureText(err);
                 },
             });
-        this.fetchAddresses();
     }
 
     fetchAddresses() {
         this.addressesLoading = true;
+        this.addressesError = null;
         this.addressService
             .getAddresses()
             .pipe(take(1))
@@ -112,8 +125,9 @@ export class ProfileComponent implements OnInit {
                     this.addresses = res;
                     this.addressesLoading = false;
                 },
-                error: () => {
+                error: (err) => {
                     this.addressesLoading = false;
+                    this.addressesError = failureText(err);
                 },
             });
     }

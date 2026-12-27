@@ -33,6 +33,9 @@
     <!-- Step 1: Address -->
     @if (currentStep === 1) {
         <div class="step-body">
+            @if (addressesError) {
+                <app-load-error title="We couldn't load your addresses" [detail]="addressesError" (retry)="fetchAddresses()" />
+            }
             <p-floatlabel variant="in" class="w-full">
                 <p-select
                     [(ngModel)]="selectedAddress"

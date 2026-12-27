@@ -6,7 +6,7 @@
             @for (i of [1, 2, 3]; track i) {
                 <p-skeleton height="56px" width="160px" borderRadius="12px" />
             }
-        } @else {
+        } @else if (!ordersError) {
             <div class="stat-card">
                 <span class="stat-value">{{ paidOrders.length }}</span>
                 <span class="stat-label">Orders Placed</span>
@@ -53,6 +53,8 @@
                             <p-skeleton height="56px" borderRadius="8px" />
                         }
                     </div>
+                } @else if (ordersError) {
+                    <app-load-error title="We couldn't load your orders" [detail]="ordersError" (retry)="fetchOrders()" />
                 } @else if (!orders.length) {
                     <div class="empty-state">
                         <i class="pi pi-shopping-bag"></i>
@@ -146,6 +148,8 @@
                                 <p-skeleton height="72px" borderRadius="8px" />
                             }
                         </div>
+                    } @else if (addressesError) {
+                        <app-load-error title="We couldn't load your addresses" [detail]="addressesError" (retry)="fetchAddresses()" />
                     } @else if (!addresses.length) {
                         <div class="empty-state">
                             <i class="pi pi-map-marker"></i>

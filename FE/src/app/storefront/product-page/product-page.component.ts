@@ -30,11 +30,14 @@ import { productReview } from "../models/review.models";
 import { loggedUser, UserRoles } from "../../auth/models/auth.models";
 import { NO_USER } from "../../shared/constants/constants";
 import { getInventoryStatus, getInventorySeverity, InventoryStatus, InventorySeverity } from "../../shared/utils/stock.utils";
+import { LoadErrorComponent } from "../../shared/components/load-error/load-error.component";
+import { failureText } from "../../shared/errors/failure";
 
 @Component({
     selector: "app-product-page",
     standalone: true,
     imports: [
+        LoadErrorComponent,
         CommonModule,
         RouterModule,
         ReactiveFormsModule,
@@ -66,6 +69,8 @@ export class ProductPageComponent implements OnInit, OnDestroy {
     public loadingProduct = true;
     public loadingReviews = true;
     public productUnavailable = false;
+    public loadError: string | null = null;
+    public reviewsError: string | null = null;
     public submittingReview = false;
     public editingReview = false;
 
@@ -115,6 +120,7 @@ export class ProductPageComponent implements OnInit, OnDestroy {
     loadProduct(id: number) {
         this.loadingProduct = true;
         this.productUnavailable = false;
+        this.loadError = null;
         this.productsService
             .getProductById(id)
             .pipe(take(1))
@@ -131,11 +137,19 @@ export class ProductPageComponent implements OnInit, OnDestroy {
                     ];
                     this.loadingProduct = false;
                 },
-                error: () => {
+                error: (err) => {
                     this.loadingProduct = false;
-                    this.productUnavailable = true;
+                    // Only these say the product is gone (404, or an id that cannot exist)
+                    if (err.status === 404 || err.status === 400) this.productUnavailable = true;
+                    else this.loadError = failureText(err);
                 },
             });
+    }
+
+    retry() {
+        const id = parseInt(this.route.snapshot.params["id"], 10);
+        this.loadProduct(id);
+        this.loadReviews(id);
     }
 
     navigateToCategory() {
@@ -150,6 +164,7 @@ export class ProductPageComponent implements OnInit, OnDestroy {
 
     loadReviews(id: number) {
         this.loadingReviews = true;
+        this.reviewsError = null;
         this.reviewService
             .getReviews(id)
             .pipe(take(1))
@@ -177,8 +192,9 @@ export class ProductPageComponent implements OnInit, OnDestroy {
                     }
                     this.loadingReviews = false;
                 },
-                error: () => {
+                error: (err) => {
                     this.loadingReviews = false;
+                    this.reviewsError = failureText(err);
                 },
             });
     }

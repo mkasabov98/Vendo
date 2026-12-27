@@ -32,6 +32,11 @@ export class SideNavComponent implements OnInit, OnDestroy {
     }
 
     ngOnInit() {
+        // Not inside fetchCategories: sorting must follow the filters also when the categories fail
+        this.productsService.filtersSubject.pipe(takeUntil(this.destroy$)).subscribe((filters) => {
+            this.selectedCategories.set([...filters.categories]);
+            this.sortBy = filters.sortBy;
+        });
         this.fetchCategories();
     }
 
@@ -39,14 +44,9 @@ export class SideNavComponent implements OnInit, OnDestroy {
         this.productsService
             .getCategories()
             .pipe(take(1))
-            .subscribe((res) => {
-                this.productCategories.set(res);
-                this.productsService.filtersSubject
-                    .pipe(takeUntil(this.destroy$))
-                    .subscribe((filters) => {
-                        this.selectedCategories.set([...filters.categories]);
-                        this.sortBy = filters.sortBy;
-                    });
+            .subscribe({
+                next: (res) => this.productCategories.set(res),
+                error: () => this.productCategories.set([]), // loaded again by the page's "Try again"
             });
     }
 

@@ -85,13 +85,16 @@ export class ProductFormComponent implements OnDestroy {
         this.adminCategoriesService
             .getCategories()
             .pipe(take(1))
-            .subscribe((cats) => {
-                this.categoryActiveMap = new Map(cats.map((c) => [c.id, c.isActive]));
-                this.categoryOptions = cats.map((c) => ({
-                    label: c.isActive ? c.categoryName : `${c.categoryName} (Inactive)`,
-                    value: c.id,
-                }));
-                this.syncIsActiveState();
+            .subscribe({
+                next: (cats) => {
+                    this.categoryActiveMap = new Map(cats.map((c) => [c.id, c.isActive]));
+                    this.categoryOptions = cats.map((c) => ({
+                        label: c.isActive ? c.categoryName : `${c.categoryName} (Inactive)`,
+                        value: c.id,
+                    }));
+                    this.syncIsActiveState();
+                },
+                error: () => this.toastService.show("Failed to load categories", "error"),
             });
     }
 

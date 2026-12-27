@@ -4,17 +4,18 @@ import { ProcessOrderComponent } from "../process-order/process-order.component"
 import { AuthService } from "../../auth/services/auth.service";
 import { loggedUser, UserRoles } from "../../auth/models/auth.models";
 import { NO_USER } from "../../shared/constants/constants";
-import { Subject, takeUntil } from "rxjs";
+import { Subject, take, takeUntil } from "rxjs";
 import { CartService } from "../services/cart.service";
 import { ButtonModule } from "primeng/button";
 import { Router, RouterLink } from "@angular/router";
 import { DiscountBoxComponent } from "../discount-box/discount-box.component";
 import { LoginComponent } from "../../auth/login/login.component";
 import { RegisterComponent } from "../../auth/register/register.component";
+import { LoadErrorComponent } from "../../shared/components/load-error/load-error.component";
 
 @Component({
     selector: "app-cart",
-    imports: [CartTableComponent, ProcessOrderComponent, ButtonModule, RouterLink, DiscountBoxComponent, LoginComponent, RegisterComponent],
+    imports: [CartTableComponent, ProcessOrderComponent, ButtonModule, RouterLink, DiscountBoxComponent, LoginComponent, RegisterComponent, LoadErrorComponent],
     templateUrl: "./cart.component.html",
     styleUrl: "./cart.component.scss",
     standalone: true,
@@ -29,6 +30,7 @@ export class CartComponent implements OnInit, OnDestroy {
     public cartItems = 0;
     public showStepper = false;
     public paymentComplete = false;
+    public loadError: string | null = null;
 
     constructor(private authService: AuthService, private cartService: CartService, private router: Router) {}
 
@@ -39,9 +41,17 @@ export class CartComponent implements OnInit, OnDestroy {
                 this.router.navigate(['/admin/dashboard']);
             }
         });
+        this.cartService.cartLoadError$.pipe(takeUntil(this.destroy$)).subscribe((error) => (this.loadError = error));
         this.cartService.cartItemsSubject$.subscribe((res) => {
             this.cartItems = res;
             this.showStepper = res > 0;
+        });
+    }
+
+    retry() {
+        this.cartService.getCartProducts().pipe(take(1)).subscribe({
+            next: (res) => this.cartService.cartItemsSubject$.next(res.items.reduce((acc, item) => acc + item.quantity!, 0)),
+            error: () => undefined, // stays in the error state, through cartLoadError$
         });
     }
 

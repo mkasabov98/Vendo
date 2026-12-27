@@ -13,6 +13,7 @@ A full-stack e-commerce application with a customer storefront and a separate ad
 | Payments | Stripe (payment intents + webhook) |
 | Email | Brevo (HTTP API) |
 | Auth | JWT (access + refresh tokens) |
+| Logging and alerts | Pino, Sentry (optional) |
 
 ## Core Features
 
@@ -36,6 +37,17 @@ A full-stack e-commerce application with a customer storefront and a separate ad
 - Welcome email with a personal 10%-off discount code on registration
 - Order confirmation with itemized summary after successful payment
 - Shipped / Delivered / Cancelled notifications driven by admin status changes
+
+## Logging & Error Alerts
+
+- The backend writes structured logs (Pino). Every request has an id, returned as `X-Request-Id`.
+  Passwords, tokens, e-mails and request bodies are kept out of them.
+- Errors in payments, background jobs, requests and the browser are reported to Sentry when a DSN is
+  configured. Without one nothing is sent.
+- When the API fails, users see what happened and a reference number that leads to the log line.
+
+Settings: `LOG_LEVEL`, `LOG_FORMAT`, `SENTRY_DSN`, `SENTRY_ENVIRONMENT` (see `BE/.env.example`).
+What to do when an alert arrives: [`LOGGING.md`](LOGGING.md). The backend needs Node 22.12 or newer.
 
 ## How It Works (Key Flows)
 

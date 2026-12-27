@@ -22,6 +22,9 @@ import {
 } from "../../services/promotions/promotion.service";
 import { ConflictError } from "../../errors/AppError";
 import { Transaction } from "sequelize";
+import { addLogContext } from "../../lib/logContext";
+import { logger } from "../../lib/logger";
+import { sanitizeError } from "../../lib/sanitize";
 import { fulfilOrder, transitionOrder } from "../../services/orders.service";
 
 interface WebhookRequest extends Request {
@@ -38,9 +41,12 @@ export const handleStripeWebhook = async (req: WebhookRequest, res, next: NextFu
     try {
         event = stripe.webhooks.constructEvent(req.body, sig, STRIPE_WEBHOOK_SECRET);
     } catch (error) {
-        console.log(`❌ Webhook signature verification failed:`, error);
+        // Anyone can post here: log the reason only, never the body or the header.
+        logger.warn({ event: "webhook.signature_invalid", reason: sanitizeError(error).message }, "Webhook signature is not valid");
         return res.sendStatus(400);
     }
+    addLogContext({ stripeEventId: event.id });
+    logger.info({ event: "webhook.received", type: event.type, paymentIntentId: paymentIntentIdOf(event) }, "Stripe event received");
 
     if (event.type === "payment_intent.succeeded") {
         const paymentIntent = event.data.object as Stripe.PaymentIntent;
@@ -49,27 +55,37 @@ export const handleStripeWebhook = async (req: WebhookRequest, res, next: NextFu
             await fulfilOrder(paymentIntent.id, "webhook");
         } catch (error) {
             // Still answered with 200 below (unchanged behaviour; returning 500 so Stripe retries is Step 6)
-            console.error("Error during webhook fulfillment:", error);
+            logger.error({ event: "payment.fulfil_failed", paymentIntentId: paymentIntent.id, source: "webhook", err: error }, "Fulfilment failed");
         }
     }
 
     if (event.type === "payment_intent.payment_failed" || event.type === "payment_intent.canceled") {
         const paymentIntent = event.data.object as Stripe.PaymentIntent;
+        let orderId: number | undefined;
         try {
             const order = await Order.findOne({
                 where: { stripePaymentIntentId: paymentIntent.id, status: OrderStatuses.Pending },
             });
             if (order) {
+                orderId = order.id;
                 await transitionOrder(order.id, OrderStatuses.Cancelled, { type: "system" }, { reason: event.type });
-                console.log(`Order ${order.id} cancelled due to ${event.type} — payment intent ${paymentIntent.id}`);
             }
         } catch (error) {
-            console.error(`Failed to cancel order for payment intent ${paymentIntent.id}`, error);
+            const fields = { paymentIntentId: paymentIntent.id, orderId, reason: event.type };
+            // Usual: a re-checkout cancels the old payment and order, and Stripe's "canceled" event races it.
+            if (error instanceof ConflictError) logger.info({ event: "payment.cancel_skipped", ...fields }, "The order was settled meanwhile");
+            else logger.error({ event: "payment.cancel_failed", ...fields, err: error }, "Could not cancel the order of a failed payment");
         }
     }
 
     return res.sendStatus(200);
 };
+
+function paymentIntentIdOf(event: Stripe.Event): string | undefined {
+    const object = event.data?.object as { id?: unknown; payment_intent?: unknown } | undefined;
+    const id = event.type.startsWith("payment_intent.") ? object?.id : object?.payment_intent;
+    return typeof id === "string" ? id : undefined;
+}
 
 export const cancelOrder = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
@@ -229,6 +245,10 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response, next:
                 return created;
             });
 
+            logger.info(
+                { event: "checkout.intent_created", orderId: order.id, paymentIntentId: paymentIntent.id, totalCents: totals.totalCents },
+                "Checkout started",
+            );
             res.status(200).json({
                 message: "Payment Intent Created",
                 orderId: order.id,
@@ -240,7 +260,7 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response, next:
             try {
                 await stripe.paymentIntents.cancel(paymentIntent.id);
             } catch (cancelError) {
-                console.error(`Failed to cancel orphaned payment intent ${paymentIntent.id}`, cancelError);
+                logger.error({ event: "payment.cancel_failed", paymentIntentId: paymentIntent.id, reason: "orphaned_payment_intent", err: cancelError }, "Could not cancel a payment that has no order");
             }
             if (error instanceof DiscountUnavailableError) {
                 return next(
@@ -272,7 +292,10 @@ async function supersedePendingOrders(userId: number): Promise<void> {
             await transitionOrder(order.id, OrderStatuses.Cancelled, { type: "system" }, { reason: "superseded_by_new_checkout" });
         } catch (err) {
             if (err instanceof ConflictError) continue; // settled meanwhile (e.g. the webhook arrived)
-            console.error(`Could not supersede pending order ${order.id} (payment intent ${order.stripePaymentIntentId}):`, err);
+            logger.warn(
+                { event: "payment.supersede_failed", orderId: order.id, paymentIntentId: order.stripePaymentIntentId, err },
+                "Could not cancel an older checkout (the reconciliation job will)",
+            );
         }
     }
 }

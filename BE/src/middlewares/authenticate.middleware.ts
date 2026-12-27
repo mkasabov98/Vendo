@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { UserRoles } from "../enums/user-enums.enum";
 import { ForbiddenError, UnauthorizedError } from "../errors/AppError";
+import { addLogContext } from "../lib/logContext";
 import { verifyToken } from "../services/token.service";
 
 export interface AuthRequest extends Request {
@@ -19,6 +20,7 @@ export const optionalAuthenticate = async (req: AuthRequest, _res: Response, nex
     if (!token) return next();
     try {
         req.user = await verifyToken(token);
+        addLogContext({ userId: req.user.id });
         next();
     } catch (error) {
         // invalid, expired or revoked token — treat as unauthenticated; real failures (e.g. DB down) propagate
@@ -35,6 +37,7 @@ export const authenticate = async (req: AuthRequest, _res: Response, next: NextF
         // Invalid/expired tokens throw jsonwebtoken errors (401 via errorHandler);
         // revoked tokens and deleted users throw UnauthorizedError.
         req.user = await verifyToken(token);
+        addLogContext({ userId: req.user.id });
         next();
     } catch (error) {
         next(error);

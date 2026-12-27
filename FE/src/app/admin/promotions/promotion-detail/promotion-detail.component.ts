@@ -333,7 +333,10 @@ export class PromotionDetailComponent implements OnInit, OnDestroy {
                     this.issueResult = res;
                     this.selectedCustomers = [];
                     this.loadCodes();
-                    this.promotionsService.get(this.id).pipe(take(1)).subscribe((p) => (this.promotion = p));
+                    this.promotionsService.get(this.id).pipe(take(1)).subscribe({
+                        next: (p) => (this.promotion = p),
+                        error: () => this.toastService.show("Codes issued, but the promotion could not be refreshed", "warn"),
+                    });
                 },
                 error: (err) => {
                     this.issuing = false;

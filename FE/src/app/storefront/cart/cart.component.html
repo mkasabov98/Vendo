@@ -6,6 +6,8 @@
             <p>Your payment was processed. Your order is now being prepared.</p>
             <p-button label="Continue Shopping" icon="pi pi-arrow-right" iconPos="right" routerLink="/vendo" />
         </div>
+    } @else if (cartItems === 0 && loadError && loggedUser.id !== NO_USER.id) {
+        <app-load-error title="We couldn't load your cart" [detail]="loadError" (retry)="retry()" />
     } @else if (cartItems === 0) {
         <div class="cart-state-view">
             <i class="pi pi-shopping-cart empty-icon"></i>

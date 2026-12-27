@@ -31,6 +31,12 @@ export class ForbiddenError extends AppError {
     }
 }
 
+export class CorsRejectedError extends ForbiddenError {
+    constructor(public readonly origin: string) {
+        super(`CORS: origin ${origin} not allowed`);
+    }
+}
+
 export class NotFoundError extends AppError {
     constructor(message = "Not found") {
         super(404, message);

@@ -22,4 +22,11 @@ module.exports = defineConfig([
         extends: ["js/recommended"],
     },
     ...tseslint.configs.recommended,
+
+    {
+        // Use lib/logger: console output has no level, id or sanitizer (ERROR-LOGGING-PLAN.md 3.1).
+        files: ["src/**/*.ts"],
+        ignores: ["src/seed.ts", "src/seed-guard.ts", "src/scripts/**", "src/**/*.test.ts"],
+        rules: { "no-console": "error" },
+    },
 ]);

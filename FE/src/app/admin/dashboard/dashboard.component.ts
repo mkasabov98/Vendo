@@ -64,14 +64,17 @@ export class DashboardComponent implements OnInit {
         this.adminCategoriesService
             .getCategories()
             .pipe(take(1))
-            .subscribe((cats) => {
-                this.categoryOptions = [
-                    { label: "All Categories", value: null },
-                    ...cats.map((c) => ({
-                        label: c.isActive ? c.categoryName : `${c.categoryName} (Inactive)`,
-                        value: c.id,
-                    })),
-                ];
+            .subscribe({
+                next: (cats) => {
+                    this.categoryOptions = [
+                        { label: "All Categories", value: null },
+                        ...cats.map((c) => ({
+                            label: c.isActive ? c.categoryName : `${c.categoryName} (Inactive)`,
+                            value: c.id,
+                        })),
+                    ];
+                },
+                error: () => this.toastService.show("Failed to load categories", "error"),
             });
         this.loadStats();
     }

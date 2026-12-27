@@ -39,12 +39,16 @@ export class AppComponent implements OnInit {
                     })
                 )
                 .pipe(take(1))
-                .subscribe((res) => {
-                    this.cartService.cartItemsSubject$.next(
-                        res.items.reduce((acc, curr) => {
-                            return acc + curr.quantity!;
-                        }, 0)
-                    );
+                .subscribe({
+                    next: (res) => {
+                        this.cartService.cartItemsSubject$.next(
+                            res.items.reduce((acc, curr) => {
+                                return acc + curr.quantity!;
+                            }, 0)
+                        );
+                    },
+                    // The toast comes from apiFailureInterceptor, the cart page's state from cartLoadError$
+                    error: () => undefined,
                 });
         } else {
             this.cartService.updateCartBadge();

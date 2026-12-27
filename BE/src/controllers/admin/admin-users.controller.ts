@@ -5,6 +5,7 @@ import { UserRoles } from "../../enums/user-enums.enum";
 import { QueryTypes } from "sequelize";
 import sequelize from "../../config/database";
 import { ConflictError } from "../../errors/AppError";
+import { lookup } from "../../lib/lookup";
 
 // POST /app/admin/register
 export const registerAdmin = async (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -35,7 +36,7 @@ export const getAdminCustomers = async (req: AuthRequest, res: Response, next: N
             orders: "orderCount",
             spent: "totalSpent",
         };
-        const sortColumn = sortByMap[(req.query.sortBy as string) ?? ""] ?? "u.createdAt";
+        const sortColumn = lookup(sortByMap, req.query.sortBy) ?? "u.createdAt";
 
         const conditions: string[] = ["u.role = :userRole"];
         const replacements: Record<string, any> = { userRole: UserRoles.User };

@@ -1,0 +1,47 @@
+import { z } from "zod";
+
+// Query checks for the list and report endpoints (plan B5).
+//
+// They reject ONLY values that used to crash with a 500. Everything else must keep working as it
+// does, because the Angular app relies on it: the storefront sends the literal `sortBy=undefined`
+// and an empty `searchString`, and repeats `categories` / `productsIds`.
+// The controllers keep reading req.query, these schemas only guard it. Where a controller has its own
+// checks first (order dates, analytics, dashboard), the guard is there, so their messages stay.
+
+const single = z.string("must be given only once").optional();
+const anything = z.unknown().optional();
+
+// A list given as "1,2" or repeated (?x=1&x=2), exactly as the controllers split it.
+const numbers = (value: unknown): number[] =>
+    !value ? [] : Array.isArray(value) ? value.map(Number) : String(value).split(",").map(Number);
+
+const idList = anything.refine((value) => numbers(value).every(Number.isFinite), "must be a list of numbers");
+// The admin list drops what is not a number, so only Infinity gets through to the SQL.
+const lenientIdList = anything.refine((value) => numbers(value).filter(Boolean).every(Number.isFinite), "must be a list of numbers");
+
+// MySQL's largest LIMIT / OFFSET is 2^64 - 1.
+export const fitsInSql = (n: number) => n >= 0 && n < 2 ** 64;
+const parsed = (value: unknown, fallback: number) => parseInt(String(value), 10) || fallback;
+
+// For lists that use pageNumber and itemsPerPage as given.
+const paged = <T extends z.ZodRawShape>(defaultSize: number, shape: T) =>
+    z.object({ ...shape, pageNumber: anything, itemsPerPage: anything }).superRefine((query: { pageNumber?: unknown; itemsPerPage?: unknown }, ctx) => {
+        const size = parsed(query.itemsPerPage, defaultSize);
+        const page = parsed(query.pageNumber, 0);
+        if (!fitsInSql(size)) ctx.addIssue({ code: "custom", path: ["itemsPerPage"], message: "is out of range" });
+        else if (!fitsInSql(page * size)) ctx.addIssue({ code: "custom", path: ["pageNumber"], message: "is out of range" });
+    });
+
+// For lists that clamp them (page >= 0, size 1-100): only a huge page can still overflow.
+const clamped = <T extends z.ZodRawShape>(shape: T) =>
+    z.object({ ...shape, pageNumber: anything, itemsPerPage: anything }).superRefine((query: { pageNumber?: unknown; itemsPerPage?: unknown }, ctx) => {
+        const size = Math.min(100, Math.max(1, parsed(query.itemsPerPage, 20)));
+        const page = Math.max(0, parsed(query.pageNumber, 0));
+        if (!fitsInSql(page * size)) ctx.addIssue({ code: "custom", path: ["pageNumber"], message: "is out of range" });
+    });
+
+export const productsQuery = paged(10, { searchString: single, categories: idList }); // GET /app/products
+export const specificProductsQuery = z.object({ productsIds: idList }); // GET /app/products/specificProducts
+export const adminProductsQuery = paged(20, { searchString: single, categories: lenientIdList }); // GET /app/admin/products
+export const adminOrdersQuery = z.object({ search: single }); // GET /app/admin/orders
+export const adminCustomersQuery = clamped({ search: single }); // GET /app/admin/users/customers

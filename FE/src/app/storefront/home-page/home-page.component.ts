@@ -15,10 +15,12 @@ import { SkeletonModule } from "primeng/skeleton";
 import { PaginatorModule, PaginatorState } from "primeng/paginator";
 import { PromoBannerComponent } from "../promo-banner/promo-banner.component";
 import { BannerService } from "../services/banner.service";
+import { LoadErrorComponent } from "../../shared/components/load-error/load-error.component";
+import { failureText } from "../../shared/errors/failure";
 
 @Component({
     selector: "app-home-page",
-    imports: [CommonModule, ProductCardComponent, SideNavComponent, SkeletonModule, PaginatorModule, PromoBannerComponent],
+    imports: [CommonModule, ProductCardComponent, SideNavComponent, SkeletonModule, PaginatorModule, PromoBannerComponent, LoadErrorComponent],
     templateUrl: "./home-page.component.html",
     styleUrl: "./home-page.component.scss",
     standalone: true,
@@ -39,6 +41,8 @@ export class HomePage implements OnInit, OnDestroy {
 
     public products: cardProduct[] = [];
     public loading = true;
+    public loadError: string | null = null;
+    private latestRequest = 0;
     public paginationParams = { ...this.defaultPaginatorParams };
     public currentFilters: filtersSubject = { categories: [], sortBy: undefined, searchString: "" };
     public productCategories: productCategory[] = [];
@@ -61,10 +65,7 @@ export class HomePage implements OnInit, OnDestroy {
     ) {}
 
     ngOnInit(): void {
-        this.productsService
-            .getCategories()
-            .pipe(take(1))
-            .subscribe((cats) => (this.productCategories = cats));
+        this.fetchCategories();
 
         this.productsService.filtersSubject.pipe(takeUntil(this.destroy$)).subscribe((res) => {
             this.currentFilters = res;
@@ -81,17 +82,42 @@ export class HomePage implements OnInit, OnDestroy {
         });
     }
 
+    fetchCategories() {
+        this.productsService
+            .getCategories()
+            .pipe(take(1))
+            .subscribe({
+                next: (cats) => (this.productCategories = cats),
+                error: () => (this.productCategories = []), // only names the filter chips
+            });
+    }
+
     fetchProducts(params: getProductsParams) {
         this.loading = true;
+        this.loadError = null;
+        const request = ++this.latestRequest;
         this.productsService
             .getProducts(params)
             .pipe(take(1))
-            .subscribe((res) => {
-                this.products = res.data;
-                this.paginationParams.totalRecords = res.meta.totalItems;
-                document.querySelector(".main-content")?.scrollTo({ top: 0, behavior: "smooth" });
-                this.loading = false;
+            .subscribe({
+                next: (res) => {
+                    this.products = res.data;
+                    this.paginationParams.totalRecords = res.meta.totalItems;
+                    document.querySelector(".main-content")?.scrollTo({ top: 0, behavior: "smooth" });
+                    this.loading = false;
+                    this.loadError = null;
+                },
+                error: (err) => {
+                    if (request !== this.latestRequest) return; // a newer request decides what is shown
+                    this.loading = false;
+                    this.loadError = failureText(err);
+                },
             });
+    }
+
+    retry() {
+        this.fetchCategories();
+        this.fetchProducts(this.fetchProductsParams);
     }
 
     onPageChange(event: PaginatorState) {

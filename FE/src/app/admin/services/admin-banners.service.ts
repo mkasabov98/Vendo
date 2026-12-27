@@ -3,6 +3,7 @@ import { Injectable } from "@angular/core";
 import { Observable } from "rxjs";
 import { environment } from "../../../environments/environment";
 import { AdminBanner, BannerInput, BannerPreview } from "../models/admin-banners.models";
+import { quietly } from "../../shared/errors/failure";
 
 @Injectable({ providedIn: "root" })
 export class AdminBannersService {
@@ -28,6 +29,6 @@ export class AdminBannersService {
 
     // What the storefront would show for unsaved form values (+ the errors saving would report)
     preview(body: Partial<BannerInput>): Observable<BannerPreview> {
-        return this.http.post<BannerPreview>(`${this.base}/preview`, body);
+        return this.http.post<BannerPreview>(`${this.base}/preview`, body, { context: quietly() });
     }
 }

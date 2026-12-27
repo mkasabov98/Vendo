@@ -29,6 +29,9 @@
         </div>
     }
 
+    @if (loadError) {
+        <app-load-error title="We couldn't load your cart" [detail]="loadError" (retry)="fetchCartProducts()" />
+    } @else {
     <div class="table-wrapper">
         <p-table [value]="products" styleClass="cart-products-table">
             <ng-template #header>
@@ -102,6 +105,7 @@
             </ng-template>
         </p-table>
     </div>
+    }
     <div class="footer-wrapper">
         <div class="summary-row">
             <span>Subtotal</span>

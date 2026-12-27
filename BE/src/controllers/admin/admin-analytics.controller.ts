@@ -2,6 +2,7 @@ import { NextFunction, Response } from "express";
 import { AuthRequest } from "../../middlewares/authenticate.middleware";
 import { QueryTypes } from "sequelize";
 import sequelize from "../../config/database";
+import { BadRequestError } from "../../errors/AppError";
 
 function buildGroupExpr(alias: string, groupBy: string): string {
     const col = `\`${alias}\`.\`createdAt\``;
@@ -27,6 +28,7 @@ export const getAnalyticsTimeseries = async (req: AuthRequest, res: Response, ne
 
         if (!startDate || !endDate) throw { status: 400, message: "startDate and endDate are required" };
         if (!["day", "week", "month", "quarter"].includes(groupBy)) throw { status: 400, message: "Invalid groupBy" };
+        if (Array.isArray(startDate) || Array.isArray(endDate)) throw new BadRequestError("Invalid request: startDate and endDate must be given only once");
 
         const orderExpr = buildGroupExpr("o", groupBy);
         const userExpr = buildGroupExpr("u", groupBy);
@@ -104,6 +106,7 @@ export const getAnalyticsBreakdown = async (req: AuthRequest, res: Response, nex
     try {
         const { startDate, endDate } = req.query as { startDate: string; endDate: string };
         if (!startDate || !endDate) throw { status: 400, message: "startDate and endDate are required" };
+        if (Array.isArray(startDate) || Array.isArray(endDate)) throw new BadRequestError("Invalid request: startDate and endDate must be given only once");
 
         const repl = { startDate, endDate };
         const dateF = `DATE(o.createdAt) BETWEEN DATE(:startDate) AND DATE(:endDate) AND o.status NOT IN (0, 4)`;

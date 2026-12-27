@@ -3,6 +3,7 @@ import { Injectable } from "@angular/core";
 import { BehaviorSubject, catchError, map, of } from "rxjs";
 import { environment } from "../../../environments/environment";
 import { PublicBanner } from "../models/banner.models";
+import { quietly } from "../../shared/errors/failure";
 
 // Loads the current campaign banner once per page load (the hero and the slim bar share it) and
 // remembers which banner version the customer closed.
@@ -18,7 +19,7 @@ export class BannerService {
         if (this.loaded && !force) return;
         this.loaded = true;
         this.http
-            .get<{ banner: PublicBanner | null }>(`${environment.apiUrl}/banners/current`)
+            .get<{ banner: PublicBanner | null }>(`${environment.apiUrl}/banners/current`, { context: quietly() })
             .pipe(
                 map((r) => r.banner),
                 catchError(() => of(null)), // no banner is better than a broken page

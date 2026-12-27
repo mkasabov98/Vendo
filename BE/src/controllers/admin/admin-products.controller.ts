@@ -7,6 +7,7 @@ import { Op } from "sequelize";
 import { z } from "zod";
 import { createProductSchema } from "../../validation/product.schemas";
 import { BadRequestError, NotFoundError } from "../../errors/AppError";
+import { lookup } from "../../lib/lookup";
 
 // POST "/app/admin/products/create"
 export const createProduct = async (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -123,7 +124,7 @@ export const getAdminProducts = async (req: AuthRequest, res: Response, next: Ne
             createdAt: "createdAt",
             updatedAt: "updatedAt",
         };
-        const sortColumn = sortByMap[(req.query.sortBy as string) ?? ""] ?? "createdAt";
+        const sortColumn = lookup(sortByMap, req.query.sortBy) ?? "createdAt";
 
         const whereClause: any = {};
 

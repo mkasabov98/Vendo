@@ -11,8 +11,7 @@ Session date: 2026-12-24. This document records what was fixed in this session (
 - Section 6 — Remaining open issues (lower priority + findings from this session)
 - Section 7 — How things were tested (reusable for the next sessions)
 - Section 8 — Files added / changed
-
-Nothing has been committed yet.
+- Section 9 — Later session: error logging and alerts (2026-12-26)
 
 ---
 
@@ -23,7 +22,7 @@ Nothing has been committed yet.
 | 1 | **`DB_SYNC=true` on Railway** for the first deploy (or create the schema changes by hand, below). | New column `Users.tokenVersion` (Step 4) and new tables `Outbox`, `OrderStatusHistory` (Step 7). **Without `tokenVersion` every login fails with 500.** |
 | 2 | Manual alternative to 1: `ALTER TABLE Users ADD COLUMN tokenVersion INT UNSIGNED NOT NULL DEFAULT 0;` and boot once with `DB_SYNC=true` to create the two tables. | Same as above. |
 | 3 | Set `TRUST_PROXY=1` (default) on Railway; `0` if the API is ever exposed without a proxy. | Rate limits must see the real client IP. Too high a value lets clients spoof IPs via `X-Forwarded-For`. |
-| 4 | Optional: `ADMIN_ALERT_EMAIL=<ops address>`. | Alerts for repaired orders and side effects that failed after all retries. Without it alerts are only logged. |
+| 4 | Optional: `ADMIN_ALERT_EMAIL=<ops address>`. | Alerts for repaired orders and side effects that failed after all retries. Without it they only go to the log and Sentry (Section 9). |
 | 5 | Review stale product prices in production (query below) before deciding to correct them. | The `finalPrice` bug (2.2) may have left old prices in the DB. |
 | 6 | Decide on `FE/src/environments/environments.prod.ts`. | The Stripe publishable key was blanked in the working tree **before** this session. An empty key breaks checkout on Vercel; a `pk_test_…` key is public by design. `X_CSCAPI_KEY` is unused. |
 
@@ -257,8 +256,8 @@ changes in one place.
 
 | # | Issue | Status | Proposed fix |
 |---|---|---|---|
-| 1 | **Customer charged with no order and no refund.** Reconciliation, customer cancel and `payment_failed` cancel the *order* but leave the PaymentIntent confirmable; a late confirmation → `succeeded` webhook → order not Pending → ignored. | Open | Before cancelling a Pending order, `stripe.paymentIntents.cancel()` synchronously; if Stripe says it already succeeded → `fulfilOrder()` instead. In `fulfilOrder()`, `succeeded` for a Cancelled order → queue `refund.order` + admin alert. |
-| 2 | **Webhook fulfilment errors return 200** → Stripe never retries → paid order stuck. | Open (kept deliberately) | Return 500 when `fulfilOrder()` throws; retries are now safe (row lock + Pending check). Reconciliation is the safety net. |
+| 1 | **Customer charged with no order and no refund.** Reconciliation, customer cancel and `payment_failed` cancel the *order* but leave the PaymentIntent confirmable; a late confirmation → `succeeded` webhook → order not Pending → ignored. | Open (alerts since Section 9, refund by hand) | Before cancelling a Pending order, `stripe.paymentIntents.cancel()` synchronously; if Stripe says it already succeeded → `fulfilOrder()` instead. In `fulfilOrder()`, `succeeded` for a Cancelled order → queue `refund.order` + admin alert. |
+| 2 | **Webhook fulfilment errors return 200** → Stripe never retries → paid order stuck. | Open (kept deliberately, alerts since Section 9) | Return 500 when `fulfilOrder()` throws; retries are now safe (row lock + Pending check). Reconciliation is the safety net. |
 | 3 | **Discount reservation leaks when PaymentIntent creation fails** (`used = true` before `paymentIntents.create`, outside the try/catch). | Open | Move PI creation inside the compensating block that releases the code (or reserve the code in the same transaction as the order insert, after the PI exists). |
 | 4 | **Duplicate webhook deliveries double-decrement stock.** | **Partly fixed** (3 simultaneous deliveries → stock taken once, via the row lock in `fulfilOrder`). | Add `StripeEvents(id PK, type, receivedAt, processedAt)` and skip already-processed `event.id`s. |
 | 5 | **`metadata.userId` used instead of `order.userId`.** | **Fixed** (`fulfilOrder` uses `order.userId`). | Remove the unused `metadata.cartId`. |
@@ -390,3 +389,25 @@ Real card confirmation / 3-D Secure needs internet and Stripe test keys.
 - BE: `app.ts` (helmet, trust proxy, CORS 403, schema sync, outbox worker), `.env.example` (`DB_SYNC`, `SEED_CONFIRM`, `TRUST_PROXY`, `ADMIN_ALERT_EMAIL`), `package.json` (+ `zod`, `express-rate-limit`, `helmet`), `middlewares/authenticate.middleware.ts`, `middlewares/errorHandler.ts`, all route files, all controllers (role checks removed; auth, user, address, cart, order, admin products/users/orders logic), `models/user|product|category|discountCode|index.ts`, `enums/order-enums.enum.ts`, `jobs/staleOrderReconciliation.ts`, `seed.ts`
 - FE: `auth.service.ts`, `auth.interceptor.ts`, `login.component.ts`, `app.component.ts`, `cart.service.ts`, `cart.models.ts`, `cart-table.component.*`, `process-order.component.*`, `admin-users.service.ts`, `admin-orders.service.ts`, `admin-orders.models.ts`, `admin/orders/orders.component.*`
 - Not changed by this session: `FE/src/environments/environments.prod.ts` (pre-existing edit), `ARCHITECTURE-REVIEW.md`
+
+---
+
+## 9. Later session: error logging and alerts (2026-12-26)
+
+Design, decisions and limits: `ERROR-LOGGING-PLAN.md`. Operations: `LOGGING.md`.
+
+**Fixed**
+- Logs no longer contain SQL, e-mails, password hashes or webhook bodies.
+- Reconciliation no longer stops for good after one database error.
+- A busy port, an unreachable database at boot or a missing `JWT_SECRET` stops the server with an alert.
+- Bad query values, undecodable URLs and crafted tokens no longer give 500. Malformed JSON is not echoed.
+- Paid-without-order, failed fulfilment, failed refunds and stuck jobs alert.
+- During an API outage the storefront no longer loads forever or shows "cart is empty" / "No orders".
+
+**Still open**
+- Step 6 #1 (charged with no order) and #2 (webhook returns 200): they alert now, the behaviour is unchanged.
+- Reconciliation takes the 50 oldest orders: 50 that always fail block newer ones (B12).
+- Dashboard top 5 is unstable when units sold tie (B10).
+- The frontend has about 33 kB left of its 2 MB initial bundle budget.
+- `STRIPE_PUBLISHABLE_KEY` in `environments.prod.ts` is still empty (Section 1 #6).
+- Before the next deploy: the checklist in `ERROR-LOGGING-PLAN.md` section 8.

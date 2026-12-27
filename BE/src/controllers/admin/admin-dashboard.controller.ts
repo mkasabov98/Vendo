@@ -23,6 +23,9 @@ export const getDashboardStats = async (req: AuthRequest, res: Response, next: N
         const rawStatus = req.query.status !== undefined && req.query.status !== "all" ? Number(req.query.status) : null;
         if (rawStatus !== null && isNaN(rawStatus)) throw { status: 400, message: "Invalid status" };
         const statusVal = rawStatus;
+        // Infinity is a number, so it passes the checks above, but MySQL has no such value.
+        if (categoryId !== null && !Number.isFinite(categoryId)) throw { status: 400, message: "Invalid categoryId" };
+        if (statusVal !== null && !Number.isFinite(statusVal)) throw { status: 400, message: "Invalid status" };
 
         const startDate = getStartDate(timeframe);
         const dateWhere: any = startDate ? { createdAt: { [Op.gte]: startDate } } : {};

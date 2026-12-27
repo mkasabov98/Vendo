@@ -14,6 +14,7 @@ import { BehaviorSubject, catchError, EMPTY, map, Observable, of, Subject, tap }
 import { ToastService } from "../../shared/services/toast.service";
 
 import { loadStripe, Stripe } from "@stripe/stripe-js";
+import { failureText, quietly } from "../../shared/errors/failure";
 
 @Injectable({
     providedIn: "root",
@@ -24,6 +25,8 @@ export class CartService {
     public discountSubject$ = new BehaviorSubject<cartDiscount | null>(null);
     public unavailableItems$ = new BehaviorSubject<boolean>(false);
     public cartSynced$ = new Subject<getCartProductsResponse>();
+    // Why the signed-in user's cart could not be loaded. While set, a count of 0 does not mean "empty".
+    public cartLoadError$ = new BehaviorSubject<string | null>(null);
     private stripePromise: Promise<Stripe | null>;
 
     // Latest cart totals (subtotal / discount / total). For logged-in users they always come from
@@ -66,7 +69,7 @@ export class CartService {
     }
 
     public getMyDiscounts(): Observable<myDiscountsResponse> {
-        return this.http.get<myDiscountsResponse>(`${environment.apiUrl}/discounts`, { observe: "body" });
+        return this.http.get<myDiscountsResponse>(`${environment.apiUrl}/discounts`, { observe: "body", context: quietly() }); // both callers handle it inline
     }
 
     // Guests can enter a code, but codes need an account: the code is kept for this browser tab and
@@ -150,9 +153,12 @@ export class CartService {
     }
 
     public getCartProducts(): Observable<getCartProductsResponse> {
-        return this.http.get<getCartProductsResponse>(`${environment.apiUrl}/cart`, {
-            observe: "body",
-        });
+        return this.http.get<getCartProductsResponse>(`${environment.apiUrl}/cart`, { observe: "body" }).pipe(
+            tap({
+                next: () => this.cartLoadError$.next(null),
+                error: (err) => this.cartLoadError$.next(failureText(err)),
+            })
+        );
     }
 
     public addProductToCart(productId: number, quantity: number, increment = false): Observable<updateCartProductResponse> {

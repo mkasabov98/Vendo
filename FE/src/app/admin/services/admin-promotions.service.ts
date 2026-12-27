@@ -13,6 +13,7 @@ import {
     PromotionSaveResponse,
     PromotionStats,
 } from "../models/admin-promotions.models";
+import { quietly } from "../../shared/errors/failure";
 
 @Injectable({ providedIn: "root" })
 export class AdminPromotionsService {
@@ -64,6 +65,6 @@ export class AdminPromotionsService {
     }
 
     marginImpact(terms: Pick<PromotionInput, "discountType" | "percentOff" | "amountOff" | "maxDiscount" | "minSubtotal">): Observable<MarginImpact> {
-        return this.http.post<MarginImpact>(`${this.base}/margin-impact`, terms);
+        return this.http.post<MarginImpact>(`${this.base}/margin-impact`, terms, { context: quietly() });
     }
 }

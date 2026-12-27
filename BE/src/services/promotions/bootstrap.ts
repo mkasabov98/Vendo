@@ -1,5 +1,6 @@
 import { QueryTypes, Transaction, UniqueConstraintError } from "sequelize";
 import sequelize from "../../config/database";
+import { logger } from "../../lib/logger";
 import { OrderStatuses } from "../../enums/order-enums.enum";
 import { Promotion, SYSTEM_PROMOTION_WELCOME } from "../../models/promotion.model";
 
@@ -103,15 +104,15 @@ export async function initPromotions(): Promise<void> {
     try {
         const report = await backfillPromotions();
         if (report.codesLinked || report.codesSnapshotted || report.redemptionsCreated) {
-            console.log("[promotions] backfill:", JSON.stringify(report));
+            logger.info({ event: "promotions.backfilled", ...report }, "Promotions backfill changed data");
         }
     } catch (err) {
         // Two instances booting at once may both try to insert the same usage row: the unique
         // index on orderId rejects the second, and the next boot finds nothing left to do.
         if (err instanceof UniqueConstraintError) {
-            console.warn("[promotions] backfill raced with another instance; skipped");
+            logger.warn({ event: "promotions.backfill_raced" }, "Promotions backfill raced with another instance, skipped");
             return;
         }
-        console.error("[promotions] initialisation FAILED — discount codes will not work until this is fixed:", err);
+        logger.error({ event: "promotions.init_failed", err }, "Promotions could not start: discount codes will not work until this is fixed");
     }
 }

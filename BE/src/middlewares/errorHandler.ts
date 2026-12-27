@@ -2,7 +2,10 @@ import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { ZodError } from "zod";
 import { ForeignKeyConstraintError, UniqueConstraintError, ValidationError as SequelizeValidationError } from "sequelize";
-import { AppError } from "../errors/AppError";
+import { AppError, CorsRejectedError } from "../errors/AppError";
+import { getLogContext } from "../lib/logContext";
+import { logger } from "../lib/logger";
+import { routeOf } from "./requestContext";
 
 interface ErrorBody {
     message: string;
@@ -60,6 +63,15 @@ function classify(err: unknown): { status: number; body: ErrorBody } | null {
         return { status: 400, body: { message: "A referenced record does not exist" } };
     }
 
+    // A path that cannot be URL-decoded (%E0). The router sets the status; a URIError of our own stays a 500.
+    if (err instanceof URIError && isHttpLikeError(err) && err.status === 400) {
+        return { status: 400, body: { message: "Invalid URL" } };
+    }
+    // Malformed JSON: the parser's message quotes the body, which can hold a password.
+    if (isHttpLikeError(err) && (err as { type?: string }).type === "entity.parse.failed") {
+        return { status: 400, body: { message: "Invalid JSON in request body" } };
+    }
+
     // Errors from Express / body-parser (e.g. malformed JSON) carry status + expose
     if (isHttpLikeError(err) && err.expose === true) {
         return { status: err.status, body: { message: err.message } };
@@ -74,15 +86,39 @@ function classify(err: unknown): { status: number; body: ErrorBody } | null {
     return null;
 }
 
-export const errorHandler = (err: unknown, req: Request, res: Response, next: NextFunction) => {
-    if (res.headersSent) return next(err);
+const where = (req: Request) => ({ method: req.method, route: routeOf(req) });
+
+const logUnexpected = (err: unknown, req: Request) =>
+    logger.error({ event: "http.unhandled_error", ...where(req), err }, "Unhandled error");
+
+// Handled, but worth a look. Other 4xx are the client's mistake and only get the request line.
+function logSuspicious(err: unknown, req: Request) {
+    if (err instanceof CorsRejectedError) {
+        logger.warn({ event: "http.cors_rejected", ...where(req), origin: err.origin }, "Origin not allowed (is FRONTEND_URL right?)");
+    } else if (err instanceof SequelizeValidationError || err instanceof ForeignKeyConstraintError) {
+        // UniqueConstraintError is a ValidationError too. Often a bug of ours, not of the client.
+        logger.warn({ event: "http.db_rejected", ...where(req), err }, "The database rejected a write");
+    }
+}
+
+// Express recognises an error handler by its four parameters, so _next has to stay.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export const errorHandler = (err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    if (res.headersSent) {
+        // Too late to respond. Not next(err): Express would close the socket too, but print the raw stack.
+        logUnexpected(err, req);
+        req.socket.destroy();
+        return;
+    }
 
     const known = classify(err);
     if (known) {
+        if (known.status >= 500) logUnexpected(err, req);
+        else logSuspicious(err, req);
         return res.status(known.status).json(known.body);
     }
 
-    // Unexpected error: log everything server-side, reveal nothing to the client.
-    console.error(`[error] ${req.method} ${req.originalUrl}`, err);
-    return res.status(500).json({ message: "Internal server error" });
+    // Unexpected error: log everything server-side, reveal nothing to the client but the id to search for.
+    logUnexpected(err, req);
+    return res.status(500).json({ message: "Internal server error", requestId: getLogContext().requestId });
 };
