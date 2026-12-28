@@ -4,7 +4,7 @@ import { z } from "zod";
 //
 // They reject ONLY values that used to crash with a 500. Everything else must keep working as it
 // does, because the Angular app relies on it: the storefront sends the literal `sortBy=undefined`
-// and an empty `searchString`, and repeats `categories` / `productsIds`.
+// and an empty `searchString`, and repeats `categories`.
 // The controllers keep reading req.query, these schemas only guard it. Where a controller has its own
 // checks first (order dates, analytics, dashboard), the guard is there, so their messages stay.
 
@@ -41,7 +41,10 @@ const clamped = <T extends z.ZodRawShape>(shape: T) =>
     });
 
 export const productsQuery = paged(10, { searchString: single, categories: idList }); // GET /app/products
-export const specificProductsQuery = z.object({ productsIds: idList }); // GET /app/products/specificProducts
+// GET /app/products/variants (guest cart). Same limit as the guest cart merge (500 lines).
+export const variantsQuery = z.object({
+    ids: idList.refine((value) => numbers(value).length <= 500, "must be at most 500 ids"),
+});
 export const adminProductsQuery = paged(20, { searchString: single, categories: lenientIdList }); // GET /app/admin/products
 export const adminOrdersQuery = z.object({ search: single }); // GET /app/admin/orders
 export const adminCustomersQuery = clamped({ search: single }); // GET /app/admin/users/customers

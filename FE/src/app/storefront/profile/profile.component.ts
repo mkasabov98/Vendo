@@ -22,7 +22,7 @@ import { CartService } from "../services/cart.service";
 import { ToastService } from "../../shared/services/toast.service";
 import { CreateAddressComponent } from "../create-address/create-address.component";
 import { MyDiscountsComponent } from "../my-discounts/my-discounts.component";
-import { catchError, forkJoin, of, take } from "rxjs";
+import { concatMap, map, take } from "rxjs";
 import { LoadErrorComponent } from "../../shared/components/load-error/load-error.component";
 import { failureText } from "../../shared/errors/failure";
 
@@ -178,26 +178,27 @@ export class ProfileComponent implements OnInit {
             });
     }
 
+    // Puts the order's items (the same sizes/colours) back in the cart. The backend adds what is still
+    // available, up to the stock, and reports the rest.
     reOrder(order: Order) {
         if (this.reOrderingId !== null) return;
         this.reOrderingId = order.id;
 
-        const calls = order.products.map((p) => this.cartService.addProductToCart(p.productId, p.quantity, true).pipe(catchError(() => of(null))));
-
-        forkJoin(calls)
-            .pipe(take(1))
+        this.cartService
+            .reorder(order.id)
+            .pipe(
+                take(1),
+                concatMap((report) => this.cartService.getCartProducts().pipe(map((cart) => ({ report, cart })))),
+            )
             .subscribe({
-                next: (results) => {
-                    const failed = results.filter((r) => r === null).length;
-                    const addedQty = order.products.filter((_, i) => results[i] !== null).reduce((acc, p) => acc + p.quantity, 0);
-
-                    this.cartService.cartItemsSubject$.next(this.cartService.cartItemsSubject$.value + addedQty);
-
-                    if (failed === 0) {
-                        this.toastService.show("All items added to cart!", "success");
-                    } else {
-                        this.toastService.show(`${results.length - failed} item(s) added. ${failed} item(s) are out of stock.`, "warn");
-                    }
+                next: ({ report, cart }) => {
+                    this.cartService.cartItemsSubject$.next(cart.items.reduce((acc, i) => acc + (i.quantity ?? 0), 0));
+                    const complete = report.adjusted.length === 0 && report.skipped.length === 0;
+                    this.toastService.show(report.message, complete ? "success" : "warn");
+                    this.reOrderingId = null;
+                },
+                error: (err) => {
+                    this.toastService.show(err.error?.message ?? "Failed to add the items to your cart", "warn");
                     this.reOrderingId = null;
                 },
             });
@@ -215,8 +216,9 @@ export class ProfileComponent implements OnInit {
         return this.paidOrders.length ? this.totalSpent / this.paidOrders.length : 0;
     }
 
-    navigateToProduct(productId: number) {
-        this.router.navigate(["/vendo/product", productId]);
+    // Opens the product page on the bought size/colour (if it is still sold)
+    navigateToProduct(productId: number, variantId?: number) {
+        this.router.navigate(["/vendo/product", productId], variantId ? { queryParams: { variant: variantId } } : {});
     }
 
     reviewProduct(productId: number) {

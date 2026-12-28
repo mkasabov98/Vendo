@@ -2,7 +2,6 @@ import { Op, Transaction } from "sequelize";
 import { Outbox } from "../models/outbox.model";
 import { Order } from "../models/order.model";
 import { OrderProduct } from "../models/orderProduct.model";
-import { Product } from "../models/product.model";
 import { User } from "../models/user.model";
 import { OrderStatuses } from "../enums/order-enums.enum";
 import stripe from "../config/stripe";
@@ -99,9 +98,11 @@ const handlers: { [K in OutboxType]: (payload: OutboxPayloads[K]) => Promise<voi
 
     "email.order_confirmation": async ({ orderId }) => {
         const { order, email } = await orderWithEmail(orderId);
-        const lines = await OrderProduct.findAll({ where: { orderId }, include: [{ model: Product, attributes: ["name"] }] });
+        // The snapshot taken at checkout (name and variant as bought)
+        const lines = await OrderProduct.findAll({ where: { orderId }, order: [["id", "ASC"]] });
         const items = lines.map((l) => ({
-            name: (l as OrderProduct & { Product?: Product }).Product?.name ?? "Unknown product",
+            name: l.productName,
+            variantLabel: l.variantLabel,
             quantity: l.quantity,
             priceAtPurchase: Number(l.priceAtPurchase),
         }));

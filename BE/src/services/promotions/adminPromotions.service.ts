@@ -7,6 +7,8 @@ import { DiscountCode } from "../../models/discountCode.model";
 import { DiscountRedemption } from "../../models/discountRedemption.model";
 import { Promotion, PromotionCreationAttributes } from "../../models/promotion.model";
 import { Product } from "../../models/product.model";
+import { ProductVariant } from "../../models/productVariant.model";
+import { effectivePrice } from "../catalog/pricing";
 import { User } from "../../models/user.model";
 import { fromCents, toCents } from "../cartTotals.service";
 import { generateCode, issuePersonalCode, normalizeCode } from "./codes";
@@ -652,16 +654,24 @@ export async function marginImpact(terms: { discountType: "percent" | "fixed"; p
         if (!terms.amountOff || !terms.minSubtotal) return { effectivePercent: null, belowCost: 0, totalActive: 0, products: [] };
         pct = Math.min(1, terms.amountOff / terms.minSubtotal);
     }
-    const products = await Product.findAll({ where: { isActive: true }, attributes: ["id", "name", "finalPrice", "supplyPrice"] });
-    const below = products
-        .map((p) => {
-            const price = Number(p.finalPrice);
+    // Per variant: variants have their own price and supply cost (e.g. XXL). A product is listed once,
+    // with its worst variant; the variant label is added when the product has options.
+    const products = await Product.findAll({
+        where: { isActive: true },
+        attributes: ["id", "name", "supplyPrice", "margin"],
+        include: [{ model: ProductVariant, as: "variants", where: { isActive: true, archivedAt: null }, attributes: ["id", "supplyPrice", "margin", "finalPrice"] }],
+    });
+    const worstPerProduct = products.map((p) => {
+        const rows = (p.get("variants") as ProductVariant[]).map((v) => {
+            const price = Number(v.finalPrice);
+            const supplyPrice = effectivePrice(p, v).supplyPrice;
             const discount = cap !== null ? Math.min(price * pct, cap) : price * pct;
             const after = Math.round((price - discount) * 100) / 100;
-            return { id: p.id, name: p.name, finalPrice: price, supplyPrice: Number(p.supplyPrice), priceAfter: after, lossPerUnit: Math.round((Number(p.supplyPrice) - after) * 100) / 100 };
-        })
-        .filter((x) => x.priceAfter < x.supplyPrice)
-        .sort((a, b) => b.lossPerUnit - a.lossPerUnit);
+            return { id: p.id, variantId: v.id, name: p.name, finalPrice: price, supplyPrice, priceAfter: after, lossPerUnit: Math.round((supplyPrice - after) * 100) / 100 };
+        });
+        return rows.sort((a, b) => b.lossPerUnit - a.lossPerUnit)[0];
+    });
+    const below = worstPerProduct.filter((x) => x && x.priceAfter < x.supplyPrice).sort((a, b) => b.lossPerUnit - a.lossPerUnit);
     return {
         effectivePercent: Math.round(pct * 10000) / 100,
         belowCost: below.length,

@@ -107,6 +107,11 @@ export class AdminProductsComponent implements OnInit, OnDestroy {
     showBulkActivateConfirm = false;
     bulkActivateLoading = false;
 
+    // Bulk stock applies to products without options only (the backend skips the others)
+    get selectedWithOptions(): number {
+        return this.selectedProducts.filter((p) => p.hasOptions).length;
+    }
+
     get bulkActivateEligible(): AdminProduct[] {
         return this.selectedProducts.filter((p) => p.stock > 0 && p.ProductCategory?.isActive !== false);
     }
@@ -373,10 +378,16 @@ export class AdminProductsComponent implements OnInit, OnDestroy {
             .bulkUpdateProducts(ids, update)
             .pipe(take(1))
             .subscribe({
-                next: () => {
+                next: (res) => {
                     this.bulkStockLoading = false;
                     this.showBulkStockUpdate = false;
-                    this.toastService.show(`Stock updated for ${ids.length} product(s)`, "success");
+                    const skipped = res.skipped?.length ?? 0;
+                    this.toastService.show(
+                        skipped > 0
+                            ? `Stock updated for ${res.updated} product(s). ${skipped} with options skipped: set their stock per variant.`
+                            : `Stock updated for ${res.updated} product(s)`,
+                        skipped > 0 ? "warn" : "success",
+                    );
                     this.selectedProducts = [];
                     this.resetAndLoad();
                 },

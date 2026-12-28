@@ -1,0 +1,230 @@
+:host {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.muted {
+    color: var(--p-text-muted-color);
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+.hint {
+    color: var(--p-text-muted-color);
+    font-size: 0.78rem;
+}
+
+// ── Options ─────────────────────────────────────────────────────
+
+.options-list {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.option-card {
+    width: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--p-surface-200);
+    border-radius: var(--p-border-radius-md);
+    background: var(--p-surface-50);
+}
+
+.option-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    .option-name {
+        flex: 1;
+        font-weight: 600;
+    }
+
+    :host ::ng-deep .display-type {
+        width: 170px;
+    }
+}
+
+.value-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.value-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 4px 2px 8px;
+    border: 1px solid var(--p-surface-300);
+    border-radius: var(--p-border-radius-full);
+    background: var(--p-surface-0);
+
+    .value-input {
+        border: none;
+        outline: none;
+        background: transparent;
+        font: inherit;
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: var(--p-surface-800);
+        min-width: 3ch;
+        max-width: 22ch;
+    }
+
+    .swatch-input {
+        width: 20px;
+        height: 20px;
+        padding: 0;
+        border: 1px solid var(--p-surface-300);
+        border-radius: var(--p-border-radius-full);
+        cursor: pointer;
+        overflow: hidden;
+
+        &::-webkit-color-swatch-wrapper { padding: 0; }
+        &::-webkit-color-swatch { border: none; border-radius: var(--p-border-radius-full); }
+    }
+}
+
+.chip-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border: none;
+    border-radius: var(--p-border-radius-full);
+    background: transparent;
+    color: var(--p-text-muted-color);
+    cursor: pointer;
+
+    i { font-size: 0.72rem; }
+    &:hover { background: var(--p-surface-100); color: var(--p-surface-800); }
+    &.has-image { color: var(--p-primary-600); }
+}
+
+.add-values {
+    flex: 1;
+    min-width: 170px;
+    font-size: 0.85rem;
+    padding: 5px 10px;
+}
+
+.value-image-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    label {
+        font-size: 0.78rem;
+        color: var(--p-text-muted-color);
+        white-space: nowrap;
+    }
+
+    input { flex: 1; font-size: 0.85rem; }
+}
+
+// ── Variants ────────────────────────────────────────────────────
+
+.variants-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    .variants-title {
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: var(--p-surface-700);
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+    }
+}
+
+.bulk-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px;
+    background: var(--p-surface-50);
+    border: 1px solid var(--p-surface-200);
+    border-radius: var(--p-border-radius-md);
+
+    :host ::ng-deep .bulk-select {
+        min-width: 180px;
+    }
+
+    .bulk-value {
+        width: 100px;
+    }
+}
+
+.grid-wrapper {
+    overflow: auto;
+    max-height: 420px;
+    border: 1px solid var(--p-surface-200);
+    border-radius: var(--p-border-radius-md);
+}
+
+.variant-grid {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+
+    th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: var(--p-surface-100);
+        text-align: left;
+        font-size: 0.75rem;
+        font-weight: 700;
+        color: var(--p-surface-600);
+        padding: 8px 6px;
+        white-space: nowrap;
+    }
+
+    td {
+        padding: 4px 6px;
+        border-top: 1px solid var(--p-surface-100);
+        vertical-align: middle;
+    }
+
+    input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 5px 8px;
+        font-size: 0.85rem;
+    }
+
+    .c-check, .c-sell, .c-active, .c-img { width: 1%; text-align: center; }
+    .c-label { white-space: nowrap; font-weight: 600; color: var(--p-surface-800); }
+    .c-sku { min-width: 130px; }
+    .c-num { width: 90px; }
+    .c-price { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+    .c-price.override { color: var(--p-primary-700); font-weight: 600; }
+
+    tr.not-sold td { color: var(--p-surface-400); background: var(--p-surface-50); }
+    tr.inactive .c-label { color: var(--p-surface-400); }
+    .not-sold-text { font-style: italic; }
+    tr.image-row td { border-top: none; padding-top: 0; }
+
+    .new-tag {
+        margin-left: 6px;
+        padding: 1px 6px;
+        border-radius: var(--p-border-radius-full);
+        background: var(--p-green-50);
+        color: var(--p-green-700);
+        font-size: 0.68rem;
+        font-weight: 700;
+        text-transform: uppercase;
+    }
+}

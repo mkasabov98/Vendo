@@ -166,10 +166,16 @@
                 <section class="drawer-section">
                     <h3 class="section-title">Items</h3>
                     <div class="items-list">
-                        @for (item of selectedOrder.items; track item.productId) {
+                        <!-- Not tracked by productId: one order can hold two variants of a product -->
+                        @for (item of selectedOrder.items; track $index) {
                             <div class="item-row">
                                 <div class="item-info">
-                                    <span class="item-name">{{ item.name }}</span>
+                                    <span class="item-name">
+                                        {{ item.name }}
+                                        @if (item.variantLabel || item.sku) {
+                                            <span class="item-variant">{{ item.variantLabel }}{{ item.variantLabel && item.sku ? " · " : "" }}{{ item.sku }}</span>
+                                        }
+                                    </span>
                                     <span class="item-qty">× {{ item.quantity }}</span>
                                 </div>
                                 <span class="item-total">{{ item.priceAtPurchase * item.quantity | currency }}</span>

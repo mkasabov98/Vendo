@@ -3,11 +3,12 @@ import { Injectable } from "@angular/core";
 import {
     applyDiscountResponse,
     cartDiscount,
+    cartLineResponse,
     cartTotals,
     getCartProductsResponse,
+    guestCartLine,
     mergeCartResponse,
     myDiscountsResponse,
-    updateCartProductResponse,
 } from "../models/cart.models";
 import { environment } from "../../../environments/environment";
 import { BehaviorSubject, catchError, EMPTY, map, Observable, of, Subject, tap } from "rxjs";
@@ -37,6 +38,9 @@ export class CartService {
 
     constructor(private http: HttpClient, private toastService: ToastService) {
         this.stripePromise = loadStripe(environment.STRIPE_PUBLISHABLE_KEY);
+        // Guest carts from before product variants ({ productId, productQuantity } under "localCart")
+        // cannot be mapped to a size/colour: they are dropped.
+        localStorage.removeItem(CartService.LEGACY_GUEST_CART_KEY);
     }
 
     public getStripe(): Promise<Stripe | null> {
@@ -95,21 +99,39 @@ export class CartService {
         );
     }
 
-    public updateLocalCart(productId: number, quantity: number) {
-        let localCart: { productId: number; productQuantity: number }[] = JSON.parse(localStorage.getItem("localCart") || "[]");
-        if (!localCart) localCart = [];
+    // ── Guest cart (browser only, until login) ─────────────────────────────────────────────────
+    private static readonly GUEST_CART_KEY = "vendo.guestCart.v2";
+    private static readonly LEGACY_GUEST_CART_KEY = "localCart";
 
-        const productIndex = localCart.findIndex((x) => x.productId === productId);
-
-        if (quantity === 0 && productIndex !== -1) {
-            localCart.splice(productIndex, 1);
-        } else if (quantity !== 0 && productIndex !== -1) {
-            localCart[productIndex].productQuantity = quantity;
-        } else if (quantity !== 0 && productIndex === -1) {
-            localCart.push({ productId: productId, productQuantity: quantity });
+    // The guest cart; entries that are not { variantId, quantity } (edited by hand, older app) are ignored
+    public readGuestCart(): guestCartLine[] {
+        try {
+            const parsed = JSON.parse(localStorage.getItem(CartService.GUEST_CART_KEY) || "[]");
+            if (!Array.isArray(parsed)) return [];
+            return parsed.filter(
+                (l): l is guestCartLine => Number.isInteger(l?.variantId) && l.variantId > 0 && Number.isInteger(l?.quantity) && l.quantity > 0,
+            );
+        } catch {
+            return [];
         }
+    }
 
-        localStorage.setItem("localCart", JSON.stringify(localCart));
+    public writeGuestCart(lines: guestCartLine[]): void {
+        if (lines.length === 0) localStorage.removeItem(CartService.GUEST_CART_KEY);
+        else localStorage.setItem(CartService.GUEST_CART_KEY, JSON.stringify(lines));
+    }
+
+    public clearGuestCart(): void {
+        localStorage.removeItem(CartService.GUEST_CART_KEY);
+    }
+
+    // Sets a guest line's quantity; 0 removes it
+    public setGuestQuantity(variantId: number, quantity: number): void {
+        const lines = this.readGuestCart().filter((l) => l.variantId !== variantId || quantity > 0);
+        const line = lines.find((l) => l.variantId === variantId);
+        if (line) line.quantity = quantity;
+        else if (quantity > 0) lines.push({ variantId, quantity });
+        this.writeGuestCart(lines);
     }
 
     public setTotals(totals: cartTotals | null | undefined): void {
@@ -135,19 +157,14 @@ export class CartService {
     // is retried on the next app start (see app.component.ts).
     // Emits the merge report, null when there was nothing to merge, or "failed".
     public mergeGuestCart(): Observable<mergeCartResponse | null | "failed"> {
-        let guestCart: { productId: number; productQuantity: number }[] = [];
-        try {
-            guestCart = JSON.parse(localStorage.getItem("localCart") || "[]");
-        } catch {
-            localStorage.removeItem("localCart"); // unreadable, nothing to recover
-        }
-        if (!Array.isArray(guestCart) || guestCart.length === 0) {
-            localStorage.removeItem("localCart");
+        const guestCart = this.readGuestCart();
+        if (guestCart.length === 0) {
+            this.clearGuestCart();
             return of(null);
         }
 
-        return this.updateCart(guestCart).pipe(
-            tap(() => localStorage.removeItem("localCart")),
+        return this.http.post<mergeCartResponse>(`${environment.apiUrl}/cart/merge`, guestCart, { observe: "body" }).pipe(
+            tap(() => this.clearGuestCart()),
             catchError(() => of("failed" as const))
         );
     }
@@ -161,40 +178,33 @@ export class CartService {
         );
     }
 
-    public addProductToCart(productId: number, quantity: number, increment = false): Observable<updateCartProductResponse> {
-        return this.http.patch<updateCartProductResponse>(
-            `${environment.apiUrl}/cart/updateProduct`,
-            { productId, quantity, increment },
-            {
-                observe: "body",
-            }
-        );
+    // ── Logged-in cart: lines addressed by their id ──────────────────────────────────────────────
+    public addLine(variantId: number, quantity: number): Observable<cartLineResponse> {
+        return this.http.post<cartLineResponse>(`${environment.apiUrl}/cart/lines`, { variantId, quantity }, { observe: "body" });
     }
 
-    public updateCart(products: { productId: number; productQuantity: number }[]): Observable<mergeCartResponse> {
-        return this.http.patch<mergeCartResponse>(`${environment.apiUrl}/cart/updateCart`, products, {
-            observe: "body",
-        });
+    // quantity 0 removes the line
+    public updateLine(lineId: number, quantity: number): Observable<cartLineResponse> {
+        return this.http.patch<cartLineResponse>(`${environment.apiUrl}/cart/lines/${lineId}`, { quantity }, { observe: "body" });
     }
 
-    public addToCart(productId: number, quantity: number, stock: number, isGuest: boolean): Observable<void> {
+    // Puts the items of a past order back in the cart; the report says what could not be added
+    public reorder(orderId: number): Observable<mergeCartResponse> {
+        return this.http.post<mergeCartResponse>(`${environment.apiUrl}/cart/reorder/${orderId}`, {}, { observe: "body" });
+    }
+
+    // "Add to cart" on the product page and the product cards. `stock` is the variant's.
+    public addToCart(variantId: number, quantity: number, stock: number, isGuest: boolean): Observable<void> {
         if (isGuest) {
-            const cart: { productId: number; productQuantity: number }[] = JSON.parse(
-                localStorage.getItem("localCart") || "[]"
-            );
-            const idx = cart.findIndex((x) => x.productId === productId);
-            if (idx === -1) {
-                cart.push({ productId, productQuantity: quantity });
-            } else {
-                cart[idx].productQuantity = Math.min(cart[idx].productQuantity + quantity, stock);
-            }
-            localStorage.setItem("localCart", JSON.stringify(cart));
-            this.cartItemsSubject$.next(this.cartItemsSubject$.value + quantity);
+            const inCart = this.readGuestCart().find((l) => l.variantId === variantId)?.quantity ?? 0;
+            const newQuantity = Math.min(inCart + quantity, stock);
+            this.setGuestQuantity(variantId, newQuantity);
+            this.cartItemsSubject$.next(this.cartItemsSubject$.value + (newQuantity - inCart));
             this.toastService.show("Item added to temporary cart. Log in to save your cart.");
             return of(undefined);
         }
 
-        return this.addProductToCart(productId, quantity, true).pipe(
+        return this.addLine(variantId, quantity).pipe(
             tap(() => {
                 this.cartItemsSubject$.next(this.cartItemsSubject$.value + quantity);
                 this.toastService.show("Item has been added to cart", "success");
@@ -207,17 +217,8 @@ export class CartService {
         );
     }
 
+    // Guest: the number of items in the browser's cart (logged in, the cart loaded from the backend sets it)
     public updateCartBadge() {
-        const localCart = localStorage.getItem("localCart");
-        if (localCart) {
-            const parsedLocalCart: { productId: number; productQuantity: number }[] = JSON.parse(localCart);
-            this.cartItemsSubject$.next(
-                parsedLocalCart.reduce((acc, curr) => {
-                    return acc + curr.productQuantity;
-                }, 0)
-            );
-        } else {
-            this.cartItemsSubject$.next(0);
-        }
+        this.cartItemsSubject$.next(this.readGuestCart().reduce((acc, l) => acc + l.quantity, 0));
     }
 }

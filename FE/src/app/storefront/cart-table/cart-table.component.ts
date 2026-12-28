@@ -1,9 +1,10 @@
 import { Component, OnDestroy, OnInit } from "@angular/core";
 import { Router } from "@angular/router";
+import { DecimalPipe } from "@angular/common";
 import { TableModule } from "primeng/table";
 import { AuthService } from "../../auth/services/auth.service";
 import { ToastService } from "../../shared/services/toast.service";
-import { map, Subject, take, takeUntil } from "rxjs";
+import { Subject, take, takeUntil } from "rxjs";
 import { loggedUser, UserRoles } from "../../auth/models/auth.models";
 import { NO_USER } from "../../shared/constants/constants";
 import { CartService } from "../services/cart.service";
@@ -24,7 +25,7 @@ import { failureText } from "../../shared/errors/failure";
 
 @Component({
     selector: "app-cart-table",
-    imports: [TableModule, ConfirmDialogModule, DrawerModule, ButtonModule, TagModule, TooltipModule, LoadErrorComponent],
+    imports: [DecimalPipe, TableModule, ConfirmDialogModule, DrawerModule, ButtonModule, TagModule, TooltipModule, LoadErrorComponent],
     providers: [ConfirmationService],
     templateUrl: "./cart-table.component.html",
     styleUrl: "./cart-table.component.scss",
@@ -42,7 +43,7 @@ export class CartTableComponent implements OnInit, OnDestroy {
     public isMobile = false;
     public loadError: string | null = null;
     public mobileConfirmVisible = false;
-    private pendingRemoveProductId: number | null = null;
+    private pendingRemoveLine: cartProduct | null = null;
 
     // Subtotal / discount / total shown in the footer. Logged in: from the backend (same calculation
     // as checkout). Guest: guestCartTotals() (no discounts for guests).
@@ -102,127 +103,122 @@ export class CartTableComponent implements OnInit, OnDestroy {
 
     fetchCartProducts() {
         this.loadError = null;
-        if (this.loggedUser.id === -1) {
-            const products: { productId: number; productQuantity: number }[] = JSON.parse(localStorage.getItem("localCart") || "[]");
+        if (this.loggedUser.id === NO_USER.id) {
+            // Guest: the browser keeps variant ids and quantities; the rest comes from the backend
+            const guestLines = this.cartService.readGuestCart();
+            if (guestLines.length === 0) {
+                this.products = [];
+                this.cartService.setTotals(guestCartTotals([]));
+                this.cartService.unavailableItems$.next(false);
+                return;
+            }
             this.productsService
-                .getSpecificProducts(products.map((x) => x.productId))
-                .pipe(
-                    take(1),
-                    map(({ items, totalPrice }) => {
-                        return {
-                            items: items.map((x) => {
-                                return {
-                                    ...x,
-                                    quantity: products.find((y) => y.productId === x.productId)?.productQuantity,
-                                    inventoryStatus: getInventoryStatus(x.stock),
-                                    severityStatus: getInventorySeverity(x.stock),
-                                };
-                            }),
-                            totalPrice,
-                        };
-                    })
-                )
-                .subscribe(
-                    (res) => {
-                        this.products = res.items;
+                .getVariantsForCart(guestLines.map((l) => l.variantId))
+                .pipe(take(1))
+                .subscribe({
+                    next: ({ items }) => {
+                        this.products = items.map((x) => this.withStatus({ ...x, quantity: guestLines.find((l) => l.variantId === x.variantId)!.quantity }));
+                        // Variants that no longer exist are dropped from the guest cart
+                        if (items.length !== guestLines.length) {
+                            this.cartService.writeGuestCart(this.products.map((p) => ({ variantId: p.variantId, quantity: p.quantity! })));
+                            this.cartService.updateCartBadge();
+                        }
                         this.cartService.setTotals(guestCartTotals(this.products));
                         this.cartService.unavailableItems$.next(this.hasUnavailableItems);
                     },
-                    (err) => {
+                    error: (err) => {
                         this.loadError = failureText(err);
-                        this.toastService.show(err.error.message, "warn");
-                    }
-                );
+                    },
+                });
         } else {
             this.cartService
                 .getCartProducts()
-                .pipe(
-                    take(1),
-                    map(({ items, totalPrice, totals }) => {
-                        return {
-                            items: items.map((x) => {
-                                return {
-                                    ...x,
-                                    inventoryStatus: getInventoryStatus(x.stock),
-                                    severityStatus: getInventorySeverity(x.stock),
-                                };
-                            }),
-                            totalPrice,
-                            totals,
-                        };
-                    })
-                )
-                .subscribe(
-                    (res) => {
-                        this.products = res.items;
+                .pipe(take(1))
+                .subscribe({
+                    next: (res) => {
+                        this.products = res.items.map((x) => this.withStatus(x));
                         this.cartService.setTotals(res.totals);
                         this.cartService.unavailableItems$.next(this.hasUnavailableItems);
                     },
-                    (err) => {
+                    error: (err) => {
                         this.loadError = failureText(err);
-                        this.toastService.show(err.error.message, "warn");
-                    }
-                );
+                    },
+                });
         }
     }
 
-    handleAction(productId: number, quantity: number, actionType: "increment" | "decrement") {
+    private withStatus(line: cartProduct) {
+        return { ...line, inventoryStatus: getInventoryStatus(line.stock), severityStatus: getInventorySeverity(line.stock) };
+    }
+
+    // A line is one variant: logged in it has its own id, in the guest cart the variant id identifies it
+    private sameLine(a: cartProduct, b: cartProduct): boolean {
+        return a.lineId !== null ? a.lineId === b.lineId : a.variantId === b.variantId;
+    }
+
+    displayName(line: cartProduct): string {
+        return line.variantLabel ? `${line.name} (${line.variantLabel})` : line.name;
+    }
+
+    handleAction(line: cartProduct, actionType: "increment" | "decrement") {
+        const quantity = line.quantity ?? 0;
         if (actionType === "decrement") {
-            if (quantity === 1) this.openConfirmDialog(productId, quantity);
-            else this.updateProductQuantity(productId, quantity - 1);
+            if (quantity === 1) this.openConfirmDialog(line);
+            else this.updateProductQuantity(line, quantity - 1);
         } else {
-            const product = this.products.find((x) => x.productId === productId);
-            if (product && quantity >= product.stock) {
-                this.toastService.show(`Only ${product.stock} unit(s) of this item are available`, "warn");
+            if (quantity >= line.stock) {
+                this.toastService.show(`Only ${line.stock} unit(s) of ${this.displayName(line)} are available`, "warn");
                 return;
             }
-            this.updateProductQuantity(productId, quantity + 1);
+            this.updateProductQuantity(line, quantity + 1);
         }
     }
 
-    updateProductQuantity(productId: number, quantity: number) {
-        if (this.loggedUser.id === -1) {
-            this.cartService.updateLocalCart(productId, quantity);
-            this.updateCart(productId, quantity);
+    updateProductQuantity(line: cartProduct, quantity: number) {
+        if (this.loggedUser.id === NO_USER.id) {
+            this.cartService.setGuestQuantity(line.variantId, quantity);
+            this.updateCart(line, quantity);
             this.toastService.show("Temporary cart updated. Your personal cart will be updated once you log in.");
-        } else {
-            this.cartService
-                .addProductToCart(productId, quantity)
-                .pipe(take(1))
-                .subscribe(
-                    (res) => {
-                        this.updateCart(productId, quantity);
-                        this.cartService.refreshTotals();
-                        this.toastService.show("Cart has been updated.", "success");
-                    },
-                    (error) => {
-                        this.toastService.show(error.error.message, "warn");
-                    }
-                );
+            return;
         }
+        this.cartService
+            .updateLine(line.lineId!, quantity)
+            .pipe(take(1))
+            .subscribe({
+                next: () => {
+                    this.updateCart(line, quantity);
+                    this.cartService.refreshTotals();
+                    this.toastService.show(quantity === 0 ? "Item removed from cart." : "Cart has been updated.", "success");
+                },
+                error: (error) => {
+                    this.toastService.show(error.error?.message ?? "Failed to update the cart", "warn");
+                },
+            });
     }
 
-    updateCart(productId: number, quantity: number) {
-        const productIndex = this.products.findIndex((x) => x.productId === productId);
+    updateCart(line: cartProduct, quantity: number) {
+        const index = this.products.findIndex((x) => this.sameLine(x, line));
+        if (index === -1) return;
         if (quantity === 0) {
-            this.products.splice(productIndex, 1);
+            this.products.splice(index, 1);
         } else {
-            this.products[productIndex].quantity = quantity;
+            this.products[index].quantity = quantity;
         }
+        this.products = [...this.products]; // p-table re-renders the rows
 
         this.cartService.cartItemsSubject$.next(this.products.reduce((acc, curr) => acc + curr.quantity!, 0));
         this.cartService.unavailableItems$.next(this.hasUnavailableItems);
-        if (this.loggedUser.id === -1) this.cartService.setTotals(guestCartTotals(this.products));
+        if (this.loggedUser.id === NO_USER.id) this.cartService.setTotals(guestCartTotals(this.products));
     }
 
-    openConfirmDialog(productId: number, prevQuantity: number) {
+    openConfirmDialog(line: cartProduct) {
         if (this.isMobile) {
-            this.pendingRemoveProductId = productId;
+            this.pendingRemoveLine = line;
             this.mobileConfirmVisible = true;
             return;
         }
         this.confirmationService.confirm({
-            message: "Are you sure you want to remove the product from your cart?",
+            message: `Are you sure you want to remove ${this.displayName(line)} from your cart?`,
             header: "Remove product",
             closable: true,
             closeOnEscape: true,
@@ -236,37 +232,35 @@ export class CartTableComponent implements OnInit, OnDestroy {
                 label: "remove",
             },
             accept: () => {
-                this.updateProductQuantity(productId, 0);
-            },
-            reject: () => {
-                this.updateCart(productId, prevQuantity);
+                this.updateProductQuantity(line, 0);
             },
         });
     }
 
     confirmMobileRemove() {
-        if (this.pendingRemoveProductId !== null) {
-            this.updateProductQuantity(this.pendingRemoveProductId, 0);
+        if (this.pendingRemoveLine !== null) {
+            this.updateProductQuantity(this.pendingRemoveLine, 0);
         }
         this.mobileConfirmVisible = false;
-        this.pendingRemoveProductId = null;
+        this.pendingRemoveLine = null;
     }
 
     cancelMobileRemove() {
         this.mobileConfirmVisible = false;
-        this.pendingRemoveProductId = null;
+        this.pendingRemoveLine = null;
     }
 
-    removeUnavailable(productId: number) {
-        this.updateProductQuantity(productId, 0);
+    removeUnavailable(line: cartProduct) {
+        this.updateProductQuantity(line, 0);
     }
 
     scrollToCheckout() {
         document.getElementById('checkout-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
-    navigateToProduct(productId: number) {
-        this.router.navigate(["/vendo/product", productId]);
+    // Opens the product page on this line's variant (size/colour preselected)
+    navigateToProduct(line: cartProduct) {
+        this.router.navigate(["/vendo/product", line.productId], line.variantLabel ? { queryParams: { variant: line.variantId } } : {});
     }
 
     onImageError(event: Event) {

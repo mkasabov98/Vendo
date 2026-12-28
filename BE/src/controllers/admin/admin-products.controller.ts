@@ -3,89 +3,53 @@ import { AuthRequest } from "../../middlewares/authenticate.middleware";
 import { Product } from "../../models/product.model";
 import { ProductCategory } from "../../models/category.model";
 import { CartProduct } from "../../models/cartProduct.model";
-import { Op } from "sequelize";
-import { z } from "zod";
-import { createProductSchema } from "../../validation/product.schemas";
-import { BadRequestError, NotFoundError } from "../../errors/AppError";
+import { Op, col, fn, literal } from "sequelize";
+import sequelize from "../../config/database";
+import { ProductVariant } from "../../models/productVariant.model";
+import { ProductDocument } from "../../validation/product.schemas";
+import { NotFoundError } from "../../errors/AppError";
+import { createProduct as saveNewProduct, mapSaveError, updateProduct as saveProduct } from "../../services/catalog/saveProduct";
+import { loadProductOptions } from "../../services/catalog/productView";
+import { recomputeProductAggregates } from "../../services/catalog/aggregates";
 import { lookup } from "../../lib/lookup";
 
-// POST "/app/admin/products/create"
-export const createProduct = async (req: AuthRequest, res: Response, next: NextFunction) => {
-    // Already validated by createProductSchema: only admin-settable fields are present
-    // (no id, starReview, reviewsCount, finalPrice or timestamps).
-    const body: z.infer<typeof createProductSchema> = req.body;
-    try {
-        const category = await ProductCategory.findByPk(body.productCategoryId);
-        if (!category) throw new NotFoundError("Category not found");
-        if (body.isActive === true && !category.isActive) {
-            throw new BadRequestError("Cannot activate a product in an inactive category");
-        }
+const withCategory = [{ model: ProductCategory, as: "ProductCategory", attributes: ["id", "categoryName", "isActive"] }];
 
-        const newProduct = await Product.create({
-            name: body.name,
-            description: body.description,
-            productCategoryId: body.productCategoryId,
-            supplyPrice: body.supplyPrice,
-            margin: body.margin,
-            ...(body.stock !== undefined && { stock: body.stock }),
-            ...(body.imageUrl && { imageUrl: body.imageUrl }), // "" → model default placeholder
-            ...(body.isActive !== undefined && { isActive: body.isActive }),
-            reviewsCount: 0,
-        });
-        await newProduct.reload({
-            include: [{ model: ProductCategory, as: "ProductCategory", attributes: ["id", "categoryName", "isActive"] }],
-        });
-        res.status(201).json(newProduct);
+// The product as the admin form edits it: product fields, category, and the options / values / variants
+// (inactive variants included, with their own supply price / margin / image; archived ones left out).
+async function adminProductDocument(productId: number) {
+    const product = await Product.findByPk(productId, { include: withCategory });
+    if (!product) throw new NotFoundError("Product not found");
+    const { options, variants } = await loadProductOptions(product, { admin: true });
+    return { ...product.toJSON(), options, variants };
+}
+
+// POST "/app/admin/products/create"
+// Body (validated by createProductSchema): the product fields, and either `stock` (a product without
+// options) or the full `options` + `variants` (see services/catalog/saveProduct.ts).
+export const createProduct = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const id = await saveNewProduct(req.body as ProductDocument);
+        res.status(201).json(await adminProductDocument(id));
     } catch (error) {
-        next(error);
+        next(mapSaveError(error));
     }
 };
 
 // PATCH "/app/admin/products/update/:productId"
 export const updateProduct = async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const productId = req.params.productId;
     try {
-        const product = await Product.findByPk(productId);
-        if (!product) {
-            throw { status: 404, message: "Product not found" };
-        }
+        await saveProduct(Number(req.params.productId), req.body as ProductDocument);
+        res.status(200).json(await adminProductDocument(Number(req.params.productId)));
+    } catch (error) {
+        next(mapSaveError(error));
+    }
+};
 
-        const { name, description, productCategoryId, supplyPrice, margin, imageUrl, stock, isActive } = req.body;
-
-        if (productCategoryId !== undefined) {
-            const category = await ProductCategory.findByPk(productCategoryId);
-            if (!category) throw { status: 404, message: "Category not found" };
-            if (isActive === true && !category.isActive) {
-                throw { status: 400, message: "Cannot activate a product in an inactive category" };
-            }
-        }
-
-        if (isActive === true && productCategoryId === undefined) {
-            const category = await ProductCategory.findByPk(product.productCategoryId);
-            if (!category?.isActive) {
-                throw { status: 400, message: "Cannot activate a product in an inactive category" };
-            }
-        }
-
-        if (name !== undefined) product.name = name;
-        if (description !== undefined) product.description = description;
-        if (productCategoryId !== undefined) product.productCategoryId = productCategoryId;
-        if (supplyPrice !== undefined) product.supplyPrice = supplyPrice;
-        if (margin !== undefined) {
-            if (margin < 0) throw { status: 400, message: "Margin cannot be negative" };
-            product.margin = margin;
-        }
-        if (imageUrl !== undefined) product.imageUrl = imageUrl;
-        if (stock !== undefined) product.stock = stock;
-        if (isActive !== undefined) product.isActive = isActive;
-
-        await product.save();
-
-        await product.reload({
-            include: [{ model: ProductCategory, as: "ProductCategory", attributes: ["id", "categoryName", "isActive"] }],
-        });
-
-        res.status(200).json(product);
+// GET "/app/admin/products/:productId"
+export const getAdminProduct = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        res.status(200).json(await adminProductDocument(Number(req.params.productId)));
     } catch (error) {
         next(error);
     }
@@ -160,6 +124,9 @@ export const getAdminProducts = async (req: AuthRequest, res: Response, next: Ne
                 "supplyPrice",
                 "margin",
                 "finalPrice",
+                "maxPrice",
+                "hasOptions",
+                [literal("(SELECT COUNT(*) FROM ProductVariants v WHERE v.productId = `Product`.`id` AND v.archivedAt IS NULL)"), "variantCount"],
                 "imageUrl",
                 "stock",
                 "starReview",
@@ -193,7 +160,14 @@ export const getProductCartCount = async (req: AuthRequest, res: Response, next:
     const productId = req.params.productId;
     try {
         const cartCount = await CartProduct.count({ where: { productId } });
-        res.status(200).json({ cartCount });
+        // Per variant, for the "setting a variant's stock to 0" warning of the product form
+        const rows = (await CartProduct.findAll({
+            where: { productId },
+            attributes: ["variantId", [fn("COUNT", col("id")), "count"]],
+            group: ["variantId"],
+            raw: true,
+        })) as unknown as { variantId: number; count: number | string }[];
+        res.status(200).json({ cartCount, byVariant: Object.fromEntries(rows.map((r) => [r.variantId, Number(r.count)])) });
     } catch (error) {
         next(error);
     }
@@ -216,25 +190,29 @@ export const deleteProduct = async (req: AuthRequest, res: Response, next: NextF
 };
 
 // PATCH "/app/admin/products/bulk-update"
+// `stock` applies only to products without options (their only variant); products with options are
+// skipped and reported, since one number cannot be the stock of every size/colour.
 export const bulkUpdateProducts = async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const { ids, update } = req.body;
+    const { ids, update } = req.body as { ids: number[]; update: { stock?: number; isActive?: boolean } };
     try {
-        if (!Array.isArray(ids) || ids.length === 0) throw { status: 400, message: "ids must be a non-empty array" };
+        const skipped: { id: number; reason: "has_options" }[] = [];
+        let targetIds = ids;
 
-        const { stock, isActive } = update ?? {};
-        const payload: Record<string, unknown> = {};
-
-        if (stock !== undefined) {
-            if (typeof stock !== "number" || stock < 0) throw { status: 400, message: "stock must be a non-negative number" };
-            payload.stock = stock;
-        }
-        if (isActive !== undefined) {
-            payload.isActive = isActive;
-        }
-        if (Object.keys(payload).length === 0) throw { status: 400, message: "No valid fields to update" };
-
-        const [updated] = await Product.update(payload, { where: { id: ids } });
-        res.status(200).json({ updated });
+        await sequelize.transaction(async (t) => {
+            if (update.stock !== undefined) {
+                const products = await Product.findAll({ where: { id: ids }, attributes: ["id", "hasOptions"], order: [["id", "ASC"]], lock: t.LOCK.UPDATE, transaction: t });
+                for (const p of products.filter((p) => p.hasOptions)) skipped.push({ id: p.id, reason: "has_options" });
+                targetIds = products.filter((p) => !p.hasOptions).map((p) => p.id);
+                if (targetIds.length > 0) {
+                    await ProductVariant.update({ stock: update.stock }, { where: { productId: targetIds, isDefault: true, archivedAt: null }, transaction: t });
+                    await recomputeProductAggregates(targetIds, t);
+                }
+            }
+            if (update.isActive !== undefined && targetIds.length > 0) {
+                await Product.update({ isActive: update.isActive }, { where: { id: targetIds }, transaction: t });
+            }
+        });
+        res.status(200).json({ updated: targetIds.length, skipped });
     } catch (error) {
         next(error);
     }

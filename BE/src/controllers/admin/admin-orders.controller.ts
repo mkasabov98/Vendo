@@ -119,14 +119,14 @@ export const getAdminOrderDetail = async (req: AuthRequest, res: Response, next:
                     o.shippingAddress, o.shippingCity, o.shippingCountry, o.createdAt,
                     u.email AS userEmail,
                     dc.code AS discountCode, dc.discountPercentage,
-                    op.productId, op.priceAtPurchase, op.quantity,
-                    p.name AS productName, p.imageUrl
+                    op.id AS lineId, op.productId, op.variantId, op.priceAtPurchase, op.quantity,
+                    op.productName, op.variantLabel, op.sku, op.imageUrl
              FROM Orders o
              JOIN Users u ON u.id = o.userId
              LEFT JOIN DiscountCodes dc ON dc.id = o.discountCodeId
              LEFT JOIN OrderProducts op ON op.orderId = o.id
-             LEFT JOIN Products p ON p.id = op.productId
-             WHERE o.id = :orderId`,
+             WHERE o.id = :orderId
+             ORDER BY op.id`,
             { replacements: { orderId }, type: QueryTypes.SELECT },
         );
 
@@ -147,9 +147,13 @@ export const getAdminOrderDetail = async (req: AuthRequest, res: Response, next:
             createdAt: first.createdAt,
             items: rows
                 .filter((r) => r.productId !== null)
+                // The snapshot taken at checkout, not today's catalogue
                 .map((r) => ({
                     productId: r.productId,
+                    variantId: r.variantId,
                     name: r.productName,
+                    variantLabel: r.variantLabel,
+                    sku: r.sku,
                     imageUrl: r.imageUrl,
                     quantity: r.quantity,
                     priceAtPurchase: parseFloat(r.priceAtPurchase) || 0,

@@ -34,16 +34,16 @@
             <!-- Image -->
             <div class="hero-image-col">
                 <p-image
-                    [src]="product.imageUrl"
+                    [src]="displayImage"
                     [alt]="product.name"
                     [preview]="true"
                     styleClass="hero-image"
                     (onError)="onImageError($event)"
                 />
-                @if (product.stock === 0) {
-                    <span class="stock-badge out-of-stock">Out of stock</span>
-                } @else if (product.stock < 10) {
-                    <span class="stock-badge low-stock">Only {{ product.stock }} left</span>
+                @if (currentStock === 0) {
+                    <span class="stock-badge out-of-stock">{{ selectedVariant && product.hasOptions ? 'Sold out' : 'Out of stock' }}</span>
+                } @else if (currentStock < 10) {
+                    <span class="stock-badge low-stock">Only {{ currentStock }} left</span>
                 }
             </div>
 
@@ -65,14 +65,79 @@
                 </div>
 
                 <div class="price-row">
-                    <span class="product-price">${{ product.finalPrice | number: '1.2-2' }}</span>
+                    <span class="product-price">
+                        @if (displayPrice.from) { <span class="price-from">From</span> }
+                        ${{ displayPrice.amount | number: '1.2-2' }}
+                    </span>
                     <p-tag [value]="inventoryStatus" [severity]="inventorySeverity" />
                 </div>
+                @if (product.hasOptions) {
+                    <!-- Always there (hidden until a variant is chosen), so choosing does not shift the page -->
+                    <span class="variant-sku" [class.sku-pending]="!selectedVariant?.sku" [attr.aria-hidden]="!selectedVariant?.sku">
+                        SKU: {{ selectedVariant?.sku ?? '—' }}
+                    </span>
+                }
 
                 <p class="product-description-short">{{ product.description }}</p>
 
+                <!-- Options: one picker per option (buttons, colour swatches or a dropdown) -->
+                @if (product.options.length > 0) {
+                    <div class="option-pickers">
+                        @for (option of product.options; track option.id) {
+                            <div class="option-group">
+                                <div class="option-label">
+                                    <span class="option-name">{{ option.name }}</span>
+                                    @if (chosenValue(option); as chosen) {
+                                        <span class="option-chosen">{{ chosen }}</span>
+                                    }
+                                </div>
+
+                                @if (option.displayType === 'dropdown') {
+                                    <p-select
+                                        [options]="dropdownItems[option.id]"
+                                        optionLabel="label"
+                                        optionValue="value"
+                                        optionDisabled="disabled"
+                                        [ngModel]="selection[option.id]"
+                                        (ngModelChange)="selectValue(option.id, $event)"
+                                        [placeholder]="'Select ' + option.name.toLowerCase()"
+                                        styleClass="option-dropdown"
+                                    />
+                                } @else {
+                                    <div class="option-values" role="radiogroup" [attr.aria-label]="option.name">
+                                        @for (value of option.values; track value.id) {
+                                            @let state = valueStateOf(option.id, value.id);
+                                            @let swatch = option.displayType === 'swatch';
+                                            <button
+                                                type="button"
+                                                role="radio"
+                                                class="option-value"
+                                                [class.swatch]="swatch"
+                                                [class.selected]="selection[option.id] === value.id"
+                                                [class.sold-out]="state === 'soldOut'"
+                                                [disabled]="state === 'unavailable'"
+                                                [attr.aria-checked]="selection[option.id] === value.id"
+                                                [attr.aria-label]="value.value + (state === 'soldOut' ? ' (sold out)' : '')"
+                                                [pTooltip]="swatch ? value.value + (state === 'soldOut' ? ' · sold out' : '') : (state === 'soldOut' ? 'Sold out' : '')"
+                                                tooltipPosition="top"
+                                                (click)="selectValue(option.id, value.id)"
+                                            >
+                                                @if (swatch) {
+                                                    <span class="swatch-dot" [style.background]="value.swatchHex ?? 'var(--p-surface-300)'"></span>
+                                                } @else {
+                                                    {{ value.value }}
+                                                }
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+
                 @if (loggedUser.role !== UserRoles.Admin) {
-                    @if (quantity >= product.stock && product.stock > 0) {
+                    @if (selectedVariant && quantity >= selectedVariant.stock && selectedVariant.stock > 0) {
                         <div class="stock-limit-notice">
                             <i class="pi pi-info-circle"></i>
                             <span>Maximum available quantity reached</span>
@@ -82,18 +147,18 @@
                         <p-inputnumber
                             [(ngModel)]="quantity"
                             [min]="1"
-                            [max]="product.stock"
+                            [max]="selectedVariant?.stock || 1"
                             [showButtons]="true"
-                            [disabled]="product.stock === 0"
+                            [disabled]="!canAddToCart"
                             buttonLayout="horizontal"
                             decrementButtonIcon="pi pi-minus"
                             incrementButtonIcon="pi pi-plus"
                             styleClass="qty-input"
                         />
                         <p-button
-                            label="Add to Cart"
+                            [label]="addToCartLabel"
                             icon="pi pi-cart-plus"
-                            [disabled]="product.stock === 0"
+                            [disabled]="!canAddToCart"
                             (onClick)="addToCart()"
                             styleClass="add-cart-btn"
                         />

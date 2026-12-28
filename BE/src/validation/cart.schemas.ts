@@ -1,24 +1,30 @@
 import { z } from "zod";
 import { id, idParams } from "./common.schemas";
 
-// PATCH /app/cart/updateProduct  (quantity 0 removes the item)
-export const updateCartProductSchema = z.strictObject({
-    productId: id,
-    quantity: z.number().int().min(0).max(10000),
-    increment: z.boolean().optional(),
+// POST /app/cart/lines
+export const addCartLineSchema = z.strictObject({
+    variantId: id,
+    quantity: z.number().int().min(1).max(10000),
 });
 
-// PATCH /app/cart/updateCart  (guest cart merged on login)
-// Items come from the browser's localStorage, possibly written by older app versions,
+// PATCH /app/cart/lines/:lineId  (0 removes the line)
+export const updateCartLineSchema = z.strictObject({
+    quantity: z.number().int().min(0).max(10000),
+});
+
+// POST /app/cart/merge  (guest cart merged on login). Items come from the browser's localStorage,
 // so unknown keys are stripped rather than rejected.
-export const bulkUpdateCartSchema = z
+export const mergeCartSchema = z
     .array(
         z.object({
-            productId: id,
-            productQuantity: z.number().int().min(1).max(10000),
+            variantId: id,
+            quantity: z.number().int().min(1).max(10000),
         }),
     )
     .max(500);
+
+export const cartLineIdParams = idParams("lineId");
+export const reorderParams = idParams("orderId");
 
 // POST /app/cart/discount (and the legacy /app/cart/validate-discount)
 export const validateDiscountSchema = z.strictObject({
@@ -34,4 +40,3 @@ export const createPaymentIntentSchema = z.strictObject({
     expectedTotalCents: z.number().int().min(0).optional(),
 });
 
-export const cartProductIdParams = idParams("productId");

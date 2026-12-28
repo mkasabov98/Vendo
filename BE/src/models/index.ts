@@ -13,6 +13,10 @@ import { OrderStatusHistory } from "./orderStatusHistory.model";
 import { Promotion } from "./promotion.model";
 import { DiscountRedemption } from "./discountRedemption.model";
 import { Banner } from "./banner.model";
+import { ProductOption } from "./productOption.model";
+import { ProductOptionValue } from "./productOptionValue.model";
+import { ProductVariant } from "./productVariant.model";
+import { ProductVariantValue } from "./productVariantValue.model";
 
 void Product;
 void User;
@@ -28,6 +32,10 @@ void Outbox;
 void Promotion;
 void DiscountRedemption;
 void Banner;
+void ProductOption;
+void ProductOptionValue;
+void ProductVariant;
+void ProductVariantValue;
 
 CartProduct.belongsTo(Cart, { foreignKey: "cartId", onUpdate: "CASCADE" });
 Cart.hasMany(CartProduct, { foreignKey: "cartId", onDelete: "CASCADE" });
@@ -93,3 +101,31 @@ DiscountRedemption.belongsTo(User, { foreignKey: "userId", onDelete: "CASCADE" }
 // category unlinks the banner instead of blocking the delete.
 Banner.belongsTo(Promotion, { foreignKey: "promotionId", as: "Promotion", onDelete: "SET NULL" });
 Banner.belongsTo(ProductCategory, { foreignKey: "ctaCategoryId", as: "CtaCategory", onDelete: "SET NULL" });
+
+// Product options and variants (PRODUCT-VARIANTS-PLAN-PART1.md). Each relation is declared with the same
+// options on both sides (see MIGRATIONS-PLAN.md Phase 4.2).
+//   options / values: belong to the product, removed with it.
+//   variants: RESTRICT, they are referenced by cart and order lines (archived, never deleted once ordered).
+//   variant values: removed with the variant; a value used by a variant cannot be deleted (archived instead).
+Product.hasMany(ProductOption, { foreignKey: "productId", as: "options", onDelete: "CASCADE" });
+ProductOption.belongsTo(Product, { foreignKey: "productId", onDelete: "CASCADE" });
+
+ProductOption.hasMany(ProductOptionValue, { foreignKey: "optionId", as: "values", onDelete: "CASCADE" });
+ProductOptionValue.belongsTo(ProductOption, { foreignKey: "optionId", as: "option", onDelete: "CASCADE" });
+
+Product.hasMany(ProductVariant, { foreignKey: "productId", as: "variants", onDelete: "RESTRICT" });
+ProductVariant.belongsTo(Product, { foreignKey: "productId", as: "Product", onDelete: "RESTRICT" });
+
+ProductVariant.hasMany(ProductVariantValue, { foreignKey: "variantId", as: "variantValues", onDelete: "CASCADE" });
+ProductVariantValue.belongsTo(ProductVariant, { foreignKey: "variantId", onDelete: "CASCADE" });
+
+ProductOptionValue.hasMany(ProductVariantValue, { foreignKey: "optionValueId", as: "variantValues", onDelete: "RESTRICT" });
+ProductVariantValue.belongsTo(ProductOptionValue, { foreignKey: "optionValueId", as: "optionValue", onDelete: "RESTRICT" });
+
+// Cart and order lines point to the variant (and keep productId for product-level queries). RESTRICT:
+// a variant that is in a cart or an order is archived, never deleted.
+CartProduct.belongsTo(ProductVariant, { foreignKey: "variantId", as: "Variant", onDelete: "RESTRICT" });
+ProductVariant.hasMany(CartProduct, { foreignKey: "variantId", onDelete: "RESTRICT" });
+
+OrderProduct.belongsTo(ProductVariant, { foreignKey: "variantId", as: "Variant", onDelete: "RESTRICT" });
+ProductVariant.hasMany(OrderProduct, { foreignKey: "variantId", onDelete: "RESTRICT" });

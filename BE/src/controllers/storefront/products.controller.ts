@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from "express";
 import { Product } from "../../models/product.model";
 import { ProductCategory } from "../../models/category.model";
 import { FindAndCountOptions, Op, literal } from "sequelize";
+import { loadProductOptions, loadVariantDetails, toPublicVariant } from "../../services/catalog/productView";
 
 export interface ProductQueryParams {
     limit: number;
@@ -73,7 +74,13 @@ export const getAllProducts = async (req: Request, res: Response, next: NextFunc
             order: orderClause,
             limit,
             offset,
-            attributes: ["id", "name", "description", "finalPrice", "imageUrl", "stock", "starReview", "reviewsCount", "productCategoryId"],
+            // finalPrice = lowest variant price, maxPrice > finalPrice -> the card shows "From $X";
+            // hasOptions -> the card links to the page ("Choose options") instead of adding to the cart
+            attributes: [
+                "id", "name", "description", "finalPrice", "maxPrice", "hasOptions", "imageUrl", "stock", "starReview", "reviewsCount", "productCategoryId",
+                // Products without options: the variant the card's "Add to cart" adds (null with options)
+                [literal("(SELECT v.id FROM ProductVariants v WHERE v.productId = `Product`.`id` AND v.isDefault = 1 AND v.archivedAt IS NULL AND `Product`.`hasOptions` = 0 LIMIT 1)"), "defaultVariantId"],
+            ],
             include: [{ model: ProductCategory, as: "ProductCategory", where: { isActive: true }, required: true, attributes: [] }],
         };
 
@@ -95,45 +102,22 @@ export const getAllProducts = async (req: Request, res: Response, next: NextFunc
     }
 };
 
-// GET /app/products/specificProducts
-export const getSpecificProducts = async (req: Request, res: Response, next: NextFunction) => {
-    const { productsIds } = req.query;
-    let updatedProductsIds: number[] = [];
-    if (!productsIds) {
-        updatedProductsIds = [];
-    } else if (typeof productsIds === "string") {
-        updatedProductsIds = productsIds.split(",").map(Number);
-    } else if (Array.isArray(productsIds)) {
-        updatedProductsIds = productsIds.map(Number);
-    }
+// GET /app/products/variants?ids=1,2
+// The guest cart (kept in the browser) only stores variant ids and quantities: this returns what the
+// cart shows for each variant, in the same shape as the lines of GET /app/cart (lineId null, no quantity).
+// Unknown ids are left out; the browser drops those lines.
+export const getVariantsForCart = async (req: Request, res: Response, next: NextFunction) => {
+    const raw = req.query.ids;
+    const ids = (!raw ? [] : Array.isArray(raw) ? raw : String(raw).split(","))
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0);
 
     try {
-        const products = await Product.findAll({
-            where: {
-                id: updatedProductsIds,
-            },
-            attributes: ["id", "stock", "starReview", "name", "finalPrice", "imageUrl", "isActive"],
-            include: [
-                {
-                    model: ProductCategory,
-                    as: "ProductCategory",
-                    attributes: ["categoryName", "isActive"],
-                },
-            ],
-        });
-
-        const flattedProducts = products.map((x) => ({
-            productId: x.id,
-            stock: x.stock,
-            starReview: x.starReview,
-            name: x.name,
-            price: x.finalPrice,
-            imageUrl: x.imageUrl,
-            category: x.ProductCategory.categoryName,
-            isActive: x.isActive && (x.ProductCategory?.isActive !== false),
-        }));
-
-        res.status(200).json({ items: flattedProducts });
+        const details = await loadVariantDetails(ids);
+        const items = [...new Set(ids)]
+            .filter((id) => details.has(id))
+            .map((id) => ({ lineId: null, ...toPublicVariant(details.get(id)!) }));
+        res.status(200).json({ items });
     } catch (error) {
         next(error);
     }
@@ -144,13 +128,16 @@ export const getProductById = async (req: Request, res: Response, next: NextFunc
     try {
         const product = await Product.findOne({
             where: { id: req.params.productId, isActive: true },
-            attributes: ["id", "name", "description", "finalPrice", "imageUrl", "stock", "starReview", "reviewsCount"],
+            attributes: ["id", "name", "description", "finalPrice", "maxPrice", "hasOptions", "imageUrl", "stock", "starReview", "reviewsCount"],
             include: [{ model: ProductCategory, as: "ProductCategory", where: { isActive: true }, required: true, attributes: ["id", "categoryName"] }],
         });
         if (!product) {
             throw { status: 404, message: "Item does not exist" };
         }
-        res.status(200).json(product);
+        // Options with their values, and the active variants (each with price, stock, image and the
+        // ids of its values), so the page can resolve the customer's choice without another request.
+        const { options, variants } = await loadProductOptions(product);
+        res.status(200).json({ ...product.toJSON(), options, variants });
     } catch (error) {
         next(error);
     }

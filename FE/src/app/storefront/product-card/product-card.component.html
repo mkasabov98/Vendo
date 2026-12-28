@@ -40,17 +40,38 @@
         </div>
 
         <div class="card-footer">
-            <span class="price">${{ product.finalPrice }}</span>
-            <p-button
-                icon="pi pi-cart-plus"
-                [disabled]="loggedUser.role === UserRoles.Admin || product.stock === 0 || product.isActive === false"
-                (onClick)="addToCart($event)"
-                [rounded]="true"
-                size="small"
-                severity="secondary"
-                [outlined]="true"
-                styleClass="add-btn"
-            />
+            <span class="price">
+                @if (isPriceRange) { <span class="price-from">From</span> }
+                ${{ product.finalPrice | number: '1.2-2' }}
+            </span>
+            @if (product.hasOptions) {
+                <!-- The customer picks size/colour on the product page -->
+                <p-button
+                    icon="pi pi-sliders-h"
+                    ariaLabel="Choose options"
+                    pTooltip="Choose options"
+                    tooltipPosition="top"
+                    [disabled]="loggedUser.role === UserRoles.Admin || product.stock === 0"
+                    (onClick)="chooseOptions($event)"
+                    [rounded]="true"
+                    size="small"
+                    severity="secondary"
+                    [outlined]="true"
+                    styleClass="add-btn"
+                />
+            } @else {
+                <p-button
+                    icon="pi pi-cart-plus"
+                    ariaLabel="Add to cart"
+                    [disabled]="loggedUser.role === UserRoles.Admin || product.stock === 0 || product.isActive === false || !product.defaultVariantId"
+                    (onClick)="addToCart($event)"
+                    [rounded]="true"
+                    size="small"
+                    severity="secondary"
+                    [outlined]="true"
+                    styleClass="add-btn"
+                />
+            }
         </div>
     </div>
 

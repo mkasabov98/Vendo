@@ -106,8 +106,13 @@
                                                 </tr>
                                             </ng-template>
                                             <ng-template #body let-product>
-                                                <tr class="table-row product-row-link" (click)="navigateToProduct(product.productId)">
-                                                    <td>{{ product.name }}</td>
+                                                <tr class="table-row product-row-link" (click)="navigateToProduct(product.productId, product.variantLabel ? product.variantId : undefined)">
+                                                    <td>
+                                                        {{ product.name }}
+                                                        @if (product.variantLabel) {
+                                                            <span class="variant-label">{{ product.variantLabel }}</span>
+                                                        }
+                                                    </td>
                                                     <td>
                                                         <img [src]="product.imageUrl" [alt]="product.name" (error)="onImageError($event)" />
                                                     </td>

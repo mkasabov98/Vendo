@@ -102,7 +102,7 @@ export const getCategoriesAnalytics = async (req: AuthRequest, res: Response, ne
         const rows: any[] = await sequelize.query(
             `SELECT pc.id, pc.categoryName,
                     COALESCE(ROUND(SUM(op.quantity * op.priceAtPurchase), 2), 0) AS revenue,
-                    COALESCE(ROUND(SUM((op.priceAtPurchase - p.supplyPrice) * op.quantity), 2), 0) AS profit,
+                    COALESCE(ROUND(SUM((op.priceAtPurchase - op.supplyPriceAtPurchase) * op.quantity), 2), 0) AS profit,
                     COALESCE(CAST(SUM(op.quantity) AS UNSIGNED), 0) AS unitsSold
              FROM ProductCategories pc
              LEFT JOIN Products p ON p.productCategoryId = pc.id
@@ -143,7 +143,7 @@ export const getCategoryTopProducts = async (req: AuthRequest, res: Response, ne
         const rows: any[] = await sequelize.query(
             `SELECT p.id AS productId, p.name, p.createdAt,
                     ROUND(SUM(op.quantity * op.priceAtPurchase), 2) AS revenue,
-                    ROUND(SUM((op.priceAtPurchase - p.supplyPrice) * op.quantity), 2) AS profit,
+                    ROUND(SUM((op.priceAtPurchase - op.supplyPriceAtPurchase) * op.quantity), 2) AS profit,
                     CAST(SUM(op.quantity) AS UNSIGNED) AS unitsSold
              FROM Products p
              JOIN OrderProducts op ON op.productId = p.id

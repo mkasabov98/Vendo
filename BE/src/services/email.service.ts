@@ -2,6 +2,7 @@ import transporter from "../config/mailer";
 
 interface OrderItem {
     name: string;
+    variantLabel?: string | null; // "Red / M"
     quantity: number;
     priceAtPurchase: number;
 }
@@ -118,7 +119,7 @@ export const sendOrderConfirmationEmail = async (
         .map(
             (item) => `
             <tr>
-                <td style="padding: 10px 0; border-bottom: 1px solid #f0f0f0; color: #1a1a1a;">${item.name}</td>
+                <td style="padding: 10px 0; border-bottom: 1px solid #f0f0f0; color: #1a1a1a;">${escapeHtml(item.name)}${item.variantLabel ? `<br><span style="color: #777; font-size: 13px;">${escapeHtml(item.variantLabel)}</span>` : ""}</td>
                 <td style="padding: 10px 0; border-bottom: 1px solid #f0f0f0; color: #555; text-align: center;">${item.quantity}</td>
                 <td style="padding: 10px 0; border-bottom: 1px solid #f0f0f0; color: #555; text-align: right;">$${(item.priceAtPurchase * item.quantity).toFixed(2)}</td>
             </tr>`,

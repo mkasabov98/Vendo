@@ -9,15 +9,17 @@ interface ProductAttributes {
     description: string;
     supplyPrice: number;
     margin: number; //percent
-    finalPrice: number;
+    finalPrice: number; // with variants: lowest price of the active variants ("From $X"), see services/catalog/aggregates.ts
+    maxPrice: number | null; // highest price of the active variants
+    hasOptions: boolean; // the product has options (Size, Color, ...): the customer must choose a variant
     imageUrl: string;
-    stock: number; // quantity in stock
+    stock: number; // with variants: total stock of the active variants
     starReview: number;
     reviewsCount: number;
     isActive: boolean;
 }
 
-export interface ProductCreationAttributes extends Optional<ProductAttributes, "id" | "finalPrice" | "imageUrl" | "stock" | "starReview" | "isActive"> {}
+export type ProductCreationAttributes = Optional<ProductAttributes, "id" | "finalPrice" | "maxPrice" | "hasOptions" | "imageUrl" | "stock" | "starReview" | "isActive">;
 
 export class Product extends Model<ProductAttributes, ProductCreationAttributes> implements ProductAttributes {
     public id!: number;
@@ -27,6 +29,8 @@ export class Product extends Model<ProductAttributes, ProductCreationAttributes>
     public supplyPrice!: number;
     public margin!: number;
     public finalPrice!: number;
+    public maxPrice!: number | null;
+    public hasOptions!: boolean;
     public imageUrl!: string;
     public stock!: number;
     public starReview!: number;
@@ -75,6 +79,16 @@ Product.init(
             type: DataTypes.DECIMAL(10, 2),
             allowNull: false,
         },
+        maxPrice: {
+            type: DataTypes.DECIMAL(10, 2),
+            allowNull: true,
+            defaultValue: null,
+        },
+        hasOptions: {
+            type: DataTypes.BOOLEAN,
+            allowNull: false,
+            defaultValue: false,
+        },
         imageUrl: {
             type: DataTypes.TEXT,
             allowNull: false,
@@ -82,6 +96,8 @@ Product.init(
         },
         stock: {
             type: DataTypes.INTEGER.UNSIGNED,
+            allowNull: false,
+            defaultValue: 0,
         },
         starReview: {
             type: DataTypes.DECIMAL(3, 2),
@@ -106,23 +122,6 @@ Product.init(
     }
 );
 
-const computeFinalPrice = (product: Product) => Number(product.supplyPrice) * (1 + Number(product.margin) / 100);
-
-// Creates: finalPrice must be set before validation because the column is NOT NULL.
-Product.beforeValidate((product: Product) => {
-    product.stock = product.stock ?? 0;
-    product.finalPrice = computeFinalPrice(product);
-});
-
-// Updates via instance.save()/instance.update(): Sequelize decides which columns to write
-// (the ones changed by the caller) BEFORE beforeValidate runs, so the finalPrice set there
-// is silently dropped. beforeUpdate receives save()'s own options, so add the column here.
-//
-// Static Product.update(...) does NOT run these hooks: never change supplyPrice or margin
-// through it, or finalPrice will be stale.
-Product.beforeUpdate((product: Product, options) => {
-    product.finalPrice = computeFinalPrice(product);
-    if (product.changed("finalPrice") && options.fields && !options.fields.includes("finalPrice")) {
-        options.fields.push("finalPrice");
-    }
-});
+// No price hooks: with variants, finalPrice / maxPrice / stock / hasOptions are aggregates of the variants,
+// written only by services/catalog (saveProduct.ts, aggregates.ts, stock.ts). Variant prices are computed
+// there too (pricing.ts). Never set supplyPrice / margin / stock here directly.

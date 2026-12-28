@@ -1,5 +1,5 @@
 import { Component, OnDestroy, OnInit } from "@angular/core";
-import { CommonModule } from "@angular/common";
+import { CommonModule, Location } from "@angular/common";
 import { ActivatedRoute, Router, RouterModule } from "@angular/router";
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from "@angular/forms";
 import { FormsModule } from "@angular/forms";
@@ -18,6 +18,8 @@ import { BreadcrumbModule } from "primeng/breadcrumb";
 import { InputNumberModule } from "primeng/inputnumber";
 import { FloatLabelModule } from "primeng/floatlabel";
 import { TextareaModule } from "primeng/textarea";
+import { SelectModule } from "primeng/select";
+import { TooltipModule } from "primeng/tooltip";
 import { MenuItem } from "primeng/api";
 
 import { ProductsService } from "../services/products.service";
@@ -25,13 +27,23 @@ import { ReviewService } from "../services/review.service";
 import { CartService } from "../services/cart.service";
 import { AuthService } from "../../auth/services/auth.service";
 import { ToastService } from "../../shared/services/toast.service";
-import { productDetail } from "../models/products.models";
+import { productDetail, productOption, productVariant } from "../models/products.models";
 import { productReview } from "../models/review.models";
 import { loggedUser, UserRoles } from "../../auth/models/auth.models";
 import { NO_USER } from "../../shared/constants/constants";
 import { getInventoryStatus, getInventorySeverity, InventoryStatus, InventorySeverity } from "../../shared/utils/stock.utils";
 import { LoadErrorComponent } from "../../shared/components/load-error/load-error.component";
 import { failureText } from "../../shared/errors/failure";
+import {
+    Selection,
+    ValueState,
+    choose,
+    findVariant,
+    firstMissingOption,
+    imageOfSelection,
+    initialSelection,
+    valueState,
+} from "../../shared/utils/variant-selection";
 
 @Component({
     selector: "app-product-page",
@@ -55,6 +67,8 @@ import { failureText } from "../../shared/errors/failure";
         InputNumberModule,
         FloatLabelModule,
         TextareaModule,
+        SelectModule,
+        TooltipModule,
     ],
     templateUrl: "./product-page.component.html",
     styleUrl: "./product-page.component.scss",
@@ -80,6 +94,12 @@ export class ProductPageComponent implements OnInit, OnDestroy {
     public quantity = 1;
     public activeTab = 'description';
 
+    // The customer's choice of options and the variant it points to (always set for a product without options)
+    public selection: Selection = {};
+    public selectedVariant: productVariant | null = null;
+    // Items of the "dropdown" options, rebuilt when the selection changes (not on every change detection)
+    public dropdownItems: Record<number, { label: string; value: number; disabled: boolean }[]> = {};
+
     public reviewForm = new FormGroup({
         starReview: new FormControl<number | null>(null, [Validators.required]),
         reviewText: new FormControl<string>(""),
@@ -96,6 +116,7 @@ export class ProductPageComponent implements OnInit, OnDestroy {
         private cartService: CartService,
         private authService: AuthService,
         private toastService: ToastService,
+        private location: Location,
     ) {}
 
     ngOnInit() {
@@ -127,6 +148,10 @@ export class ProductPageComponent implements OnInit, OnDestroy {
             .subscribe({
                 next: (product) => {
                     this.product = product;
+                    const fromUrl = Number(this.route.snapshot.queryParamMap.get("variant")) || null;
+                    this.selection = initialSelection(product.options, product.variants, fromUrl);
+                    this.quantity = 1;
+                    this.onSelectionChanged(false);
                     this.breadcrumbItems = [
                         {
                             label: product.ProductCategory.categoryName,
@@ -214,18 +239,93 @@ export class ProductPageComponent implements OnInit, OnDestroy {
         });
     }
 
+    // ── Options and variants ───────────────────────────────────────────────────────────────────
+
+    // Stock of the chosen variant; while the choice is incomplete, the product's total
+    get currentStock(): number {
+        return this.selectedVariant?.stock ?? this.product?.stock ?? 0;
+    }
+
     get inventoryStatus(): InventoryStatus {
-        return getInventoryStatus(this.product?.stock ?? 0);
+        return getInventoryStatus(this.currentStock);
     }
 
     get inventorySeverity(): InventorySeverity {
-        return getInventorySeverity(this.product?.stock ?? 0);
+        return getInventorySeverity(this.currentStock);
+    }
+
+    // Chosen variant's image, else the chosen colour's, else the product's
+    get displayImage(): string {
+        if (!this.product) return "";
+        return this.selectedVariant?.imageUrl ?? imageOfSelection(this.product.options, this.selection) ?? this.product.imageUrl;
+    }
+
+    // The chosen variant's price; before that "From $X" when the variants' prices differ
+    get displayPrice(): { from: boolean; amount: number } {
+        if (!this.product) return { from: false, amount: 0 };
+        if (this.selectedVariant) return { from: false, amount: this.selectedVariant.price };
+        const min = Number(this.product.finalPrice);
+        return { from: Number(this.product.maxPrice ?? min) > min, amount: min };
+    }
+
+    get canAddToCart(): boolean {
+        return !!this.product && this.product.isActive !== false && !!this.selectedVariant && this.selectedVariant.stock > 0;
+    }
+
+    get addToCartLabel(): string {
+        if (!this.product) return "Add to Cart";
+        const missing = firstMissingOption(this.product.options, this.selection);
+        if (missing) return `Select ${missing.name.toLowerCase()}`;
+        if (this.selectedVariant && this.selectedVariant.stock === 0) return "Sold out";
+        return "Add to Cart";
+    }
+
+    chosenValue(option: productOption): string | null {
+        return option.values.find((v) => v.id === this.selection[option.id])?.value ?? null;
+    }
+
+    valueStateOf(optionId: number, valueId: number): ValueState {
+        return this.product ? valueState(this.product.options, this.product.variants, this.selection, optionId, valueId) : "unavailable";
+    }
+
+    selectValue(optionId: number, valueId: number | null) {
+        if (!this.product || valueId === null) return;
+        if (this.valueStateOf(optionId, valueId) === "unavailable") return;
+        this.selection = choose(this.product.options, this.product.variants, this.selection, optionId, valueId);
+        this.onSelectionChanged(true);
+    }
+
+    private onSelectionChanged(updateUrl: boolean) {
+        if (!this.product) return;
+        const { options, variants } = this.product;
+        this.selectedVariant = findVariant(options, variants, this.selection);
+        this.quantity = Math.max(1, Math.min(this.quantity, this.selectedVariant?.stock || 1));
+
+        this.dropdownItems = {};
+        for (const o of options.filter((x) => x.displayType === "dropdown")) {
+            this.dropdownItems[o.id] = o.values.map((v) => {
+                const state = valueState(options, variants, this.selection, o.id, v.id);
+                return { label: state === "soldOut" ? `${v.value} (sold out)` : v.value, value: v.id, disabled: state === "unavailable" };
+            });
+        }
+
+        // Keep the choice in the URL, so the page can be shared or reloaded on the same variant.
+        // Location.replaceState, not router.navigate: a router navigation would scroll the page to the top
+        // (scrollPositionRestoration: "top" in app.config.ts) on every click of a colour or size.
+        if (updateUrl && options.length > 0) {
+            const url = this.router.createUrlTree([], {
+                relativeTo: this.route,
+                queryParams: { variant: this.selectedVariant?.id ?? null },
+                queryParamsHandling: "merge",
+            });
+            this.location.replaceState(this.router.serializeUrl(url));
+        }
     }
 
     addToCart() {
-        if (!this.product || this.product.stock === 0 || this.product.isActive === false) return;
+        if (!this.canAddToCart || !this.selectedVariant) return;
         this.cartService
-            .addToCart(this.product.id, this.quantity, this.product.stock, this.loggedUser.id === NO_USER.id)
+            .addToCart(this.selectedVariant.id, this.quantity, this.selectedVariant.stock, this.loggedUser.id === NO_USER.id)
             .pipe(take(1))
             .subscribe();
     }

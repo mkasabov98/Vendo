@@ -1,0 +1,196 @@
+<!-- ── Options ─────────────────────────────────────────────────────────── -->
+<div class="options-list">
+    @for (option of editor.options; track option.uid; let i = $index) {
+        <div class="option-card">
+            <div class="option-head">
+                <input
+                    pInputText
+                    class="option-name"
+                    [ngModel]="option.name"
+                    (ngModelChange)="renameOption(option, $event)"
+                    [attr.aria-label]="'Option ' + (i + 1) + ' name'"
+                    placeholder="Option name, e.g. Size"
+                    maxlength="50"
+                />
+                <p-select
+                    [options]="displayTypes"
+                    optionLabel="label"
+                    optionValue="value"
+                    [ngModel]="option.displayType"
+                    (ngModelChange)="setDisplayType(option, $event)"
+                    [attr.aria-label]="'How ' + (option.name || 'the option') + ' is shown'"
+                    styleClass="display-type"
+                    pTooltip="How the customer chooses on the product page"
+                    tooltipPosition="top"
+                />
+                <p-button icon="pi pi-trash" severity="danger" [text]="true" [rounded]="true" size="small" ariaLabel="Remove option" (onClick)="removeOption(option)" />
+            </div>
+
+            <div class="value-chips">
+                @for (value of option.values; track value.uid) {
+                    <div class="value-chip">
+                        @if (option.displayType === "swatch") {
+                            <input
+                                type="color"
+                                class="swatch-input"
+                                [ngModel]="value.swatchHex ?? '#9e9e9e'"
+                                (ngModelChange)="value.swatchHex = $event; touch()"
+                                [attr.aria-label]="value.value + ' colour'"
+                            />
+                        }
+                        <input
+                            class="value-input"
+                            [(ngModel)]="value.value"
+                            (ngModelChange)="touch()"
+                            [style.width.ch]="Math.max(3, value.value.length + 1)"
+                            [attr.aria-label]="(option.name || 'Option') + ' value'"
+                            maxlength="50"
+                        />
+                        @if (option.displayType === "swatch" || value.imageUrl) {
+                        <button
+                            type="button"
+                            class="chip-btn"
+                            [class.has-image]="!!value.imageUrl"
+                            (click)="valueImageOpen[value.uid] = !valueImageOpen[value.uid]"
+                            [pTooltip]="value.imageUrl ? 'Image set' : 'Image for ' + value.value + ' (e.g. the photo of this colour)'"
+                            [attr.aria-label]="'Image for ' + value.value"
+                        >
+                            <i class="pi pi-image"></i>
+                        </button>
+                        }
+                        <button type="button" class="chip-btn" (click)="removeValue(option, value.uid)" [attr.aria-label]="'Remove ' + value.value">
+                            <i class="pi pi-times"></i>
+                        </button>
+                    </div>
+                }
+                <input
+                    pInputText
+                    class="add-values"
+                    [(ngModel)]="newValueText[option.uid]"
+                    (keydown.enter)="$event.preventDefault(); addValues(option)"
+                    (blur)="addValues(option)"
+                    placeholder="Add values: S, M, L ↵"
+                    [attr.aria-label]="'Add values to ' + (option.name || 'the option')"
+                />
+            </div>
+
+            @for (value of option.values; track value.uid) {
+                @if (valueImageOpen[value.uid]) {
+                    <div class="value-image-row">
+                        <label>Image for {{ value.value }}</label>
+                        <input
+                            pInputText
+                            [ngModel]="value.imageUrl ?? ''"
+                            (ngModelChange)="value.imageUrl = $event || null; touch()"
+                            placeholder="https://… (shown when the customer picks {{ value.value }})"
+                        />
+                    </div>
+                }
+            }
+        </div>
+    }
+
+    <p-button
+        label="Add option"
+        icon="pi pi-plus"
+        severity="secondary"
+        [outlined]="true"
+        size="small"
+        [disabled]="editor.options.length >= LIMITS.maxOptions"
+        (onClick)="addOption()"
+    />
+    @if (editor.options.length >= LIMITS.maxOptions) {
+        <small class="hint">At most {{ LIMITS.maxOptions }} options.</small>
+    }
+</div>
+
+<!-- ── Variants ────────────────────────────────────────────────────────── -->
+@if (editor.rows.length > 0) {
+    <div class="variants-head">
+        <span class="variants-title">
+            Variants
+            <span class="muted">{{ editor.includedRows.length }} sold · total stock {{ editor.totalStock }}</span>
+        </span>
+        <p-button label="Generate SKUs" icon="pi pi-tag" severity="secondary" [text]="true" size="small" (onClick)="generateSkus()" pTooltip="Fills the empty SKUs" />
+    </div>
+
+    <div class="bulk-bar">
+        <p-select
+            [options]="selectionOptions"
+            optionLabel="label"
+            optionValue="value"
+            [ngModel]="null"
+            (ngModelChange)="selectWithValue($event)"
+            placeholder="Select all with…"
+            styleClass="bulk-select"
+            [filter]="selectionOptions.length > 8"
+            ariaLabel="Select all variants with a value"
+        />
+        <span class="muted">{{ editor.selectedRows.length }} selected</span>
+        <p-select [options]="bulkActions" optionLabel="label" optionValue="value" [(ngModel)]="bulkAction" styleClass="bulk-select" ariaLabel="Bulk action" />
+        @if (bulkNeedsValue) {
+            <input pInputText type="number" class="bulk-value" [ngModel]="bulkValue" (ngModelChange)="bulkValue = num($event)" aria-label="Value" />
+        }
+        <p-button label="Apply" size="small" [disabled]="editor.selectedRows.length === 0 || (bulkNeedsValue && bulkValue === null)" (onClick)="applyBulk()" />
+    </div>
+
+    <div class="grid-wrapper">
+        <table class="variant-grid">
+            <thead>
+                <tr>
+                    <th class="c-check"><p-checkbox [binary]="true" [ngModel]="allSelected" (ngModelChange)="toggleAll($event)" ariaLabel="Select all" /></th>
+                    <th class="c-sell" pTooltip="Untick combinations you do not sell">Sell</th>
+                    <th>Variant</th>
+                    <th class="c-sku">SKU</th>
+                    <th class="c-num">Stock</th>
+                    <th class="c-num" pTooltip="Empty = the product's supply price">Supply</th>
+                    <th class="c-num" pTooltip="Empty = the product's margin">Margin %</th>
+                    <th class="c-price">Price</th>
+                    <th class="c-active">Active</th>
+                    <th class="c-img"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (row of editor.rows; track row.key) {
+                    <tr [class.not-sold]="!row.include" [class.inactive]="row.include && !row.isActive">
+                        <td class="c-check"><p-checkbox [binary]="true" [(ngModel)]="row.selected" [disabled]="!row.include" [ariaLabel]="'Select ' + editor.label(row)" /></td>
+                        <td class="c-sell"><p-checkbox [binary]="true" [(ngModel)]="row.include" (ngModelChange)="row.selected = false; touch()" [ariaLabel]="'Sell ' + editor.label(row)" /></td>
+                        <td class="c-label">
+                            {{ editor.label(row) }}
+                            @if (row.id === undefined && row.include) { <span class="new-tag">new</span> }
+                        </td>
+                        @if (row.include) {
+                            <td class="c-sku"><input pInputText [(ngModel)]="row.sku" (ngModelChange)="touch()" placeholder="—" maxlength="64" [attr.aria-label]="'SKU of ' + editor.label(row)" /></td>
+                            <td class="c-num">
+                                <input pInputText type="number" min="0" step="1" [ngModel]="row.stock" (ngModelChange)="row.stock = num($event) ?? 0; touch()" [attr.aria-label]="'Stock of ' + editor.label(row)" />
+                            </td>
+                            <td class="c-num">
+                                <input pInputText type="number" min="0.01" step="0.01" [ngModel]="row.supplyPrice" (ngModelChange)="row.supplyPrice = num($event); touch()" [placeholder]="defaults.supplyPrice ?? ''" [attr.aria-label]="'Supply price of ' + editor.label(row)" />
+                            </td>
+                            <td class="c-num">
+                                <input pInputText type="number" min="0" step="0.01" [ngModel]="row.margin" (ngModelChange)="row.margin = num($event); touch()" [placeholder]="defaults.margin ?? ''" [attr.aria-label]="'Margin of ' + editor.label(row)" />
+                            </td>
+                            <td class="c-price" [class.override]="row.supplyPrice !== null || row.margin !== null">{{ price(row) === null ? "—" : (price(row) | currency) }}</td>
+                            <td class="c-active"><p-toggleswitch [(ngModel)]="row.isActive" (ngModelChange)="touch()" [ariaLabel]="'Active: ' + editor.label(row)" /></td>
+                            <td class="c-img">
+                                <button type="button" class="chip-btn" [class.has-image]="!!row.imageUrl" (click)="imageRowOpen[row.key] = !imageRowOpen[row.key]" [pTooltip]="row.imageUrl ? 'Own image set' : 'Own image (overrides the colour image)'" [attr.aria-label]="'Image of ' + editor.label(row)">
+                                    <i class="pi pi-image"></i>
+                                </button>
+                            </td>
+                        } @else {
+                            <td colspan="7" class="not-sold-text">Not sold</td>
+                        }
+                    </tr>
+                    @if (row.include && imageRowOpen[row.key]) {
+                        <tr class="image-row">
+                            <td></td>
+                            <td colspan="9">
+                                <input pInputText [(ngModel)]="row.imageUrl" (ngModelChange)="touch()" placeholder="https://… image of {{ editor.label(row) }} (empty = the colour's / product's image)" />
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+}

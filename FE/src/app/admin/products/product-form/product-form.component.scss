@@ -153,3 +153,45 @@
         width: 100%;
     }
 }
+
+// ── Variants ───────────────────────────────────────────────────
+
+.field-hint {
+    color: var(--p-text-muted-color);
+    font-size: 0.78rem;
+}
+
+.final-price-preview.too-high {
+    border-color: var(--p-red-300);
+    color: var(--p-red-600);
+}
+
+.product-form.is-loading {
+    opacity: 0.5;
+    pointer-events: none;
+}
+
+.catalog-problems {
+    margin: 0;
+    padding: 10px 14px;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    background: var(--p-red-50);
+    border: 1px solid var(--p-red-200);
+    border-radius: var(--p-border-radius-md);
+    color: var(--p-red-700);
+    font-size: 0.82rem;
+
+    i { font-size: 0.78rem; margin-right: 4px; }
+}
+
+.conflict-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+
+    th { text-align: left; font-size: 0.75rem; color: var(--p-text-muted-color); padding: 4px; }
+    td { padding: 4px; border-top: 1px solid var(--p-surface-100); }
+}

@@ -248,3 +248,10 @@ td.col-total { text-align: right; }
         text-align: center;
     }
 }
+
+.variant-label {
+    display: block;
+    font-size: 0.8rem;
+    color: var(--p-text-muted-color);
+    margin-top: 2px;
+}

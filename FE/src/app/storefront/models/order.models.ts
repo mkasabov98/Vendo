@@ -30,8 +30,12 @@ export const ORDER_STATUS_TOOLTIP: Record<OrderStatus, string> = {
     [OrderStatus.Cancelled]: "Order was cancelled",
 };
 
+// What was bought, as it was at checkout (the backend stores a snapshot)
 export interface OrderProduct {
     productId: number;
+    variantId: number;
+    variantLabel: string | null; // "Red / M"
+    sku: string | null;
     name: string;
     imageUrl: string;
     priceAtPurchase: number;

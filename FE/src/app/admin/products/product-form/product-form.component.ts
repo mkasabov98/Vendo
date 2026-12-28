@@ -1,5 +1,5 @@
 import { Component, EventEmitter, OnDestroy, Output } from "@angular/core";
-import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from "@angular/forms";
+import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from "@angular/forms";
 import { CurrencyPipe } from "@angular/common";
 import { Subscription, take } from "rxjs";
 import { ButtonModule } from "primeng/button";
@@ -10,18 +10,27 @@ import { InputNumberModule } from "primeng/inputnumber";
 import { TextareaModule } from "primeng/textarea";
 import { ToggleSwitchModule } from "primeng/toggleswitch";
 import { DialogModule } from "primeng/dialog";
-import { AdminProduct } from "../../models/admin-products.models";
+import { AdminProduct, AdminProductDocument, ProductSavePayload, StockChangedConflict } from "../../models/admin-products.models";
 import { AdminProductsService } from "../../services/admin-products.service";
 import { AdminCategoriesService } from "../../services/admin-categories.service";
 import { ToastService } from "../../../shared/services/toast.service";
+import { CatalogEditor, finalPrice, MAX_PRICE } from "./variant-editor/catalog-editor";
+import { VariantEditorComponent } from "./variant-editor/variant-editor.component";
 
 export type ProductFormMode = "create" | "edit" | "copy";
+
+// The product without options has one (hidden) default variant: its SKU and the stock the form loaded
+interface DefaultVariant {
+    id?: number;
+    stockBefore?: number;
+}
 
 @Component({
     selector: "app-product-form",
     standalone: true,
     imports: [
         ReactiveFormsModule,
+        FormsModule,
         CurrencyPipe,
         ButtonModule,
         DrawerModule,
@@ -31,6 +40,7 @@ export type ProductFormMode = "create" | "edit" | "copy";
         TextareaModule,
         ToggleSwitchModule,
         DialogModule,
+        VariantEditorComponent,
     ],
     templateUrl: "./product-form.component.html",
     styleUrl: "./product-form.component.scss",
@@ -39,9 +49,11 @@ export class ProductFormComponent implements OnDestroy {
     @Output() saved = new EventEmitter<AdminProduct>();
 
     visible = false;
+    loading = false;
     showDiscardConfirm = false;
     showStockZeroWarning = false;
     stockZeroCartCount = 0;
+    stockZeroVariantCount = 0;
     stockZeroLoading = false;
     saving = false;
     mode: ProductFormMode = "create";
@@ -49,21 +61,58 @@ export class ProductFormComponent implements OnDestroy {
     private categoryActiveMap = new Map<number, boolean>();
 
     form!: FormGroup;
-    private editingId: number | null = null;
+    // Options and variants (CatalogEditor); `hasOptions` off = a product without options (stock + SKU fields)
+    editor = new CatalogEditor();
+    hasOptions = false;
+    catalogDirty = false;
+    private loadedHadOptions = false;
+    private defaultVariant: DefaultVariant = {};
     private originalStock: number | null = null;
-    private pendingSavePayload: Record<string, unknown> | null = null;
+    private autoDeactivated = false; // the "no stock / inactive category" lock switched isActive off
+
+    stockConflict: StockChangedConflict | null = null;
+    private editingId: number | null = null;
+    private pendingSavePayload: ProductSavePayload | null = null;
     private skipDirtyCheck = false;
-    private stockSub?: Subscription;
-    private categorySub?: Subscription;
+    private subs: Subscription[] = [];
 
     get drawerTitle(): string {
         return { create: "New Product", edit: "Edit Product", copy: "Copy Product" }[this.mode];
     }
 
+    get defaults(): { supplyPrice: number | null; margin: number | null } {
+        return { supplyPrice: this.form?.get("supplyPrice")?.value ?? null, margin: this.form?.get("margin")?.value ?? null };
+    }
+
     get finalPricePreview(): number {
-        const sp = this.form?.get("supplyPrice")?.value ?? 0;
-        const m = this.form?.get("margin")?.value ?? 0;
-        return +(sp * (1 + m / 100)).toFixed(2);
+        const { supplyPrice, margin } = this.defaults;
+        return finalPrice(supplyPrice ?? 0, margin ?? 0);
+    }
+
+    get priceTooHigh(): boolean {
+        return this.finalPricePreview > MAX_PRICE;
+    }
+
+    get dirty(): boolean {
+        return !!this.form?.dirty || this.catalogDirty;
+    }
+
+    // Stock the storefront will sell: the variants' total, or the product's stock field
+    get totalStock(): number {
+        return this.hasOptions ? this.editor.totalStock : (this.form?.get("stock")?.value ?? 0);
+    }
+
+    get catalogProblems(): string[] {
+        return this.hasOptions ? this.editor.problems(this.defaults) : [];
+    }
+
+    get canSave(): boolean {
+        return !!this.form && this.form.valid && !this.priceTooHigh && this.catalogProblems.length === 0 && !this.loading;
+    }
+
+    // Adding/removing a whole option on a saved product replaces all its variants (ordered ones are archived)
+    get structureChanged(): boolean {
+        return this.mode === "edit" && this.loadedHadOptions && this.editor.includedRows.every((r) => r.id === undefined);
     }
 
     constructor(
@@ -78,10 +127,48 @@ export class ProductFormComponent implements OnDestroy {
     open(mode: ProductFormMode, product?: AdminProduct) {
         this.mode = mode;
         this.editingId = mode === "edit" ? (product?.id ?? null) : null;
-        this.originalStock = product?.stock ?? null;
-        this.buildForm(product);
+        this.stockConflict = null;
         this.visible = true;
+        this.loadCategories();
 
+        if (!product) {
+            this.applyDocument(undefined);
+            return;
+        }
+        // The list has no options/variants: load the full product
+        this.loading = true;
+        this.buildForm(product);
+        this.form.disable({ emitEvent: false });
+        this.adminProductsService
+            .getProduct(product.id)
+            .pipe(take(1))
+            .subscribe({
+                next: (doc) => {
+                    this.loading = false;
+                    this.applyDocument(doc);
+                },
+                error: () => {
+                    this.loading = false;
+                    this.visible = false;
+                    this.toastService.show("Failed to load the product", "error");
+                },
+            });
+    }
+
+    private applyDocument(doc: AdminProductDocument | undefined) {
+        const copy = this.mode === "copy";
+        this.hasOptions = !!doc && doc.options.length > 0;
+        this.loadedHadOptions = this.hasOptions && !copy;
+        this.editor = this.hasOptions ? CatalogEditor.fromProduct(doc!, copy) : new CatalogEditor();
+        const single = doc && !this.hasOptions ? (doc.variants.find((v) => v.isDefault) ?? doc.variants[0]) : undefined;
+        this.defaultVariant = single && !copy ? { id: single.id, stockBefore: single.stock } : {};
+        this.originalStock = doc && !copy ? doc.stock : null;
+        this.catalogDirty = false;
+        this.buildForm(doc, single?.sku ?? "");
+        this.syncIsActiveState();
+    }
+
+    private loadCategories() {
         this.adminCategoriesService
             .getCategories()
             .pipe(take(1))
@@ -98,9 +185,26 @@ export class ProductFormComponent implements OnDestroy {
             });
     }
 
+    // ── Options on / off ───────────────────────────────────────────────────────────────────────
+
+    setHasOptions(on: boolean) {
+        this.hasOptions = on;
+        if (on && this.editor.options.length === 0) {
+            this.editor.addOption("Size");
+        }
+        this.onCatalogChanged();
+    }
+
+    onCatalogChanged() {
+        this.catalogDirty = true;
+        this.syncIsActiveState();
+    }
+
+    // ── Closing ────────────────────────────────────────────────────────────────────────────────
+
     onDrawerHide() {
         if (this.skipDirtyCheck) return;
-        if (this.form?.dirty) {
+        if (this.dirty) {
             setTimeout(() => {
                 this.visible = true;
                 this.showDiscardConfirm = true;
@@ -109,11 +213,8 @@ export class ProductFormComponent implements OnDestroy {
     }
 
     requestClose() {
-        if (this.form?.dirty) {
-            this.showDiscardConfirm = true;
-        } else {
-            this.doClose();
-        }
+        if (this.dirty) this.showDiscardConfirm = true;
+        else this.doClose();
     }
 
     confirmDiscard() {
@@ -131,28 +232,65 @@ export class ProductFormComponent implements OnDestroy {
         return this.categoryActiveMap.get(catId) === false;
     }
 
+    // ── Saving ─────────────────────────────────────────────────────────────────────────────────
+
+    private buildPayload(): ProductSavePayload {
+        const v = this.form.getRawValue();
+        const base = {
+            name: v.name,
+            description: v.description,
+            productCategoryId: v.productCategoryId,
+            supplyPrice: v.supplyPrice,
+            margin: v.margin,
+            imageUrl: v.imageUrl ?? "",
+            isActive: v.isActive,
+        };
+        if (this.hasOptions) {
+            return { ...base, options: this.editor.payloadOptions(), variants: this.editor.payloadVariants() };
+        }
+        return {
+            ...base,
+            options: [],
+            variants: [
+                {
+                    ...(this.defaultVariant.id !== undefined && { id: this.defaultVariant.id }),
+                    values: {},
+                    sku: (v.sku ?? "").trim() || null,
+                    supplyPrice: null,
+                    margin: null,
+                    stock: v.stock ?? 0,
+                    ...(this.defaultVariant.stockBefore !== undefined && { stockBefore: this.defaultVariant.stockBefore }),
+                    imageUrl: null,
+                    isActive: true,
+                },
+            ],
+        };
+    }
+
     submit() {
-        if (this.form.invalid) {
+        if (!this.canSave) {
             this.form.markAllAsTouched();
             return;
         }
+        const payload = this.buildPayload();
 
-        const payload = { ...this.form.getRawValue() };
-
-        const settingStockToZero =
-            this.mode === "edit" && this.editingId !== null && payload["stock"] === 0 && this.originalStock !== null && this.originalStock > 0;
-
-        if (settingStockToZero) {
+        // Warn when stock goes to 0 on a saved product: it may be in customers' carts
+        const zeroRows = this.hasOptions ? this.editor.rowsSetToZero() : [];
+        const simpleToZero = !this.hasOptions && payload.variants[0].stock === 0 && (this.originalStock ?? 0) > 0;
+        if (this.mode === "edit" && this.editingId !== null && (simpleToZero || zeroRows.length > 0)) {
             this.pendingSavePayload = payload;
             this.stockZeroCartCount = 0;
+            this.stockZeroVariantCount = zeroRows.length;
             this.stockZeroLoading = true;
             this.showStockZeroWarning = true;
             this.adminProductsService
-                .getCartCount(this.editingId!)
+                .getCartCount(this.editingId)
                 .pipe(take(1))
                 .subscribe({
                     next: (res) => {
-                        this.stockZeroCartCount = res.cartCount;
+                        this.stockZeroCartCount = this.hasOptions
+                            ? zeroRows.reduce((sum, r) => sum + (res.byVariant[r.id!] ?? 0), 0)
+                            : res.cartCount;
                         this.stockZeroLoading = false;
                     },
                     error: () => {
@@ -163,7 +301,6 @@ export class ProductFormComponent implements OnDestroy {
                 });
             return;
         }
-
         this.executeSave(payload);
     }
 
@@ -180,9 +317,28 @@ export class ProductFormComponent implements OnDestroy {
         this.pendingSavePayload = null;
     }
 
-    private executeSave(payload: Record<string, unknown>) {
-        this.saving = true;
+    // 409 STOCK_CHANGED: orders came in while the form was open. Either take the current stock of those
+    // variants, or keep the admin's values; then save again.
+    resolveStockConflict(useCurrent: boolean) {
+        const conflict = this.stockConflict;
+        if (!conflict) return;
+        this.stockConflict = null;
+        if (this.hasOptions) {
+            this.editor.applyCurrentStock(conflict.variants, useCurrent);
+        } else {
+            const current = conflict.variants[0];
+            this.defaultVariant.stockBefore = current.stock;
+            if (useCurrent) this.form.get("stock")?.setValue(current.stock);
+        }
+        this.executeSave(this.buildPayload());
+    }
 
+    conflictLabel(values: Record<string, string>): string {
+        return Object.values(values).join(" / ") || "Stock";
+    }
+
+    private executeSave(payload: ProductSavePayload) {
+        this.saving = true;
         const call =
             this.mode === "edit" && this.editingId !== null
                 ? this.adminProductsService.updateProduct(this.editingId, payload)
@@ -193,12 +349,19 @@ export class ProductFormComponent implements OnDestroy {
                 this.saving = false;
                 this.toastService.show(this.mode === "edit" ? "Product updated" : "Product created", "success");
                 this.form.markAsPristine();
+                this.catalogDirty = false;
                 this.doClose();
                 this.saved.emit(product);
             },
-            error: () => {
+            error: (err) => {
                 this.saving = false;
-                this.toastService.show("Failed to save product", "error");
+                const body = err?.error ?? {};
+                if (err?.status === 409 && body.code === "STOCK_CHANGED") {
+                    this.stockConflict = body as StockChangedConflict;
+                    return;
+                }
+                // 409 SKU_TAKEN and 400 validation messages come from the backend and say what to fix
+                this.toastService.show(body.message ?? "Failed to save product", "error");
             },
         });
     }
@@ -207,50 +370,53 @@ export class ProductFormComponent implements OnDestroy {
         (event.target as HTMLImageElement).src = "https://placehold.co/400x300?text=No+Image";
     }
 
-    private buildForm(product?: AdminProduct) {
-        this.stockSub?.unsubscribe();
-        this.categorySub?.unsubscribe();
+    private buildForm(product?: AdminProduct, sku = "") {
+        this.subs.forEach((s) => s.unsubscribe());
 
         const initialStock = product?.stock ?? null;
         const forceInactive = initialStock === 0 || product?.ProductCategory?.isActive === false;
+        this.autoDeactivated = false; // set only when the lock itself switches an active product off
 
         this.form = this.fb.group({
             name: [product ? (this.mode === "copy" ? product.name + " (Copy)" : product.name) : "", Validators.required],
             description: [product?.description ?? "", Validators.required],
             productCategoryId: [product?.productCategoryId ?? null, Validators.required],
-            supplyPrice: [product?.supplyPrice ?? null, [Validators.required, Validators.min(0.01)]],
-            margin: [product?.margin ?? 0, [Validators.required, Validators.min(0)]],
-            stock: [initialStock, [Validators.required, Validators.min(0)]],
+            supplyPrice: [product ? Number(product.supplyPrice) : null, [Validators.required, Validators.min(0.01)]],
+            margin: [product ? Number(product.margin) : 0, [Validators.required, Validators.min(0)]],
+            // Product without options only (with options, stock and SKU are per variant)
+            stock: [this.mode === "copy" ? 0 : initialStock, [Validators.min(0)]],
+            sku: [this.mode === "copy" ? "" : sku, [Validators.pattern(/^[A-Za-z0-9._-]{0,64}$/)]],
             imageUrl: [product?.imageUrl ?? "", this.mode !== "edit" ? [Validators.required] : []],
             isActive: [{ value: forceInactive ? false : (product?.isActive ?? true), disabled: forceInactive }],
         });
 
-        this.stockSub = this.form.get("stock")?.valueChanges.subscribe((stock: number | null) => {
-            const isActiveCtrl = this.form.get("isActive");
-            if (stock === 0) {
-                isActiveCtrl?.setValue(false, { emitEvent: false });
-                isActiveCtrl?.disable({ emitEvent: false });
-            } else if (isActiveCtrl?.disabled && !this.selectedCategoryIsInactive) {
-                isActiveCtrl?.enable({ emitEvent: false });
-            }
-        });
-
-        this.categorySub = this.form.get("productCategoryId")?.valueChanges.subscribe(() => {
-            this.syncIsActiveState();
-        });
+        this.subs = [
+            this.form.get("stock")!.valueChanges.subscribe(() => this.syncIsActiveState()),
+            this.form.get("productCategoryId")!.valueChanges.subscribe(() => this.syncIsActiveState()),
+        ];
     }
 
+    // Inactive and locked while the category is inactive or there is no stock to sell
+    // When the lock switched it off (it was on), unlocking switches it back on: e.g. a new product whose
+    // variants start with stock 0 becomes active again once stock is entered.
     private syncIsActiveState() {
-        const catInactive = this.selectedCategoryIsInactive;
-        const isActiveCtrl = this.form.get("isActive");
-        const stock = this.form.get("stock")?.value;
-
-        if (catInactive) {
-            isActiveCtrl?.setValue(false, { emitEvent: false });
-            isActiveCtrl?.disable({ emitEvent: false });
-        } else if (stock !== 0 && isActiveCtrl?.disabled) {
-            isActiveCtrl?.enable({ emitEvent: false });
+        const isActiveCtrl = this.form?.get("isActive");
+        if (!isActiveCtrl || this.loading) return;
+        if (this.selectedCategoryIsInactive || this.totalStock === 0) {
+            if (!isActiveCtrl.disabled && isActiveCtrl.value === true) this.autoDeactivated = true;
+            isActiveCtrl.setValue(false, { emitEvent: false });
+            isActiveCtrl.disable({ emitEvent: false });
+        } else if (isActiveCtrl.disabled) {
+            isActiveCtrl.enable({ emitEvent: false });
+            if (this.autoDeactivated) isActiveCtrl.setValue(true, { emitEvent: false });
+            this.autoDeactivated = false;
         }
+    }
+
+    get lockReason(): string | null {
+        if (this.selectedCategoryIsInactive) return "category inactive";
+        if (this.totalStock === 0) return "no stock";
+        return null;
     }
 
     private doClose() {
@@ -262,7 +428,6 @@ export class ProductFormComponent implements OnDestroy {
     }
 
     ngOnDestroy() {
-        this.stockSub?.unsubscribe();
-        this.categorySub?.unsubscribe();
+        this.subs.forEach((s) => s.unsubscribe());
     }
 }

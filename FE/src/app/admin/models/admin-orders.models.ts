@@ -13,8 +13,12 @@ export interface OrderStatusHistoryEntry {
     createdAt: string;
 }
 
+// What was bought, as it was at checkout (snapshot)
 export interface AdminOrderItem {
     productId: number;
+    variantId: number;
+    variantLabel: string | null; // "Red / M"
+    sku: string | null;
     name: string;
     imageUrl: string;
     quantity: number;

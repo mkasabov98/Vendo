@@ -50,6 +50,8 @@ import app from "./app";
 import { Address } from "./models/address.model";
 import { ProductCategory } from "./models/category.model";
 import { Product } from "./models/product.model";
+import { ProductOption } from "./models/productOption.model";
+import { ProductVariant } from "./models/productVariant.model";
 import { User } from "./models/user.model";
 
 let server: http.Server;
@@ -73,6 +75,8 @@ beforeEach(() => {
     vi.spyOn(Product, "findAndCountAll").mockResolvedValue({ rows: [], count: 0 } as never);
     vi.spyOn(Product, "findAll").mockResolvedValue([] as never);
     vi.spyOn(ProductCategory, "findAll").mockResolvedValue([] as never);
+    vi.spyOn(ProductOption, "findAll").mockResolvedValue([] as never);
+    vi.spyOn(ProductVariant, "findAll").mockResolvedValue([] as never);
     vi.spyOn(Address, "findAll").mockResolvedValue([] as never);
 });
 afterEach(() => vi.restoreAllMocks());
@@ -266,8 +270,9 @@ describe("bad input is a 400, and never an alert", () => {
         "/app/products?categories=1,abc",
         "/app/products?categories=1&categories=abc",
         "/app/products?categories=Infinity",
-        "/app/products/specificProducts?productsIds=abc",
-        "/app/products/specificProducts?productsIds=1e400",
+        "/app/products/variants?ids=abc",
+        "/app/products/variants?ids=1e400",
+        `/app/products/variants?ids=${Array.from({ length: 501 }, (_, i) => i + 1).join(",")}`,
         "/app/admin/products?searchString=a&searchString=b",
         "/app/admin/products?pageNumber=-1",
         "/app/admin/products?itemsPerPage=-1",
@@ -292,8 +297,9 @@ describe("bad input is a 400, and never an alert", () => {
         "/app/products?pageNumber=0&itemsPerPage=20&sortBy=undefined&searchString=",
         "/app/products?pageNumber=1&itemsPerPage=50&sortBy=reviews&searchString=o'brien%20%26%20100%25%20%F0%9F%98%80&categories=1&categories=2",
         "/app/products?pageNumber=abc&itemsPerPage=0&categories=1,",
-        "/app/products/specificProducts?productsIds=1&productsIds=3",
-        "/app/products/specificProducts",
+        "/app/products/variants?ids=1&ids=3",
+        "/app/products/variants?ids=1,3",
+        "/app/products/variants",
         "/app/admin/products?pageNumber=0&itemsPerPage=20&sortBy=rating&sortDir=desc&status=all&stockFilter=all&categories=18,13",
         "/app/admin/products?categories=abc",
         "/app/admin/orders?pageNumber=-1&itemsPerPage=-5",
@@ -331,5 +337,139 @@ describe("bad input is a 400, and never an alert", () => {
     it("B11: a crafted token on an optional route is a guest", async () => {
         expect((await get("/app/review/abc", { authorization: `Bearer ${crafted}` })).status).toBe(400);
         expect(captured.alerts).toEqual([]);
+    });
+});
+
+describe("product variants (storefront reads)", () => {
+    const value = (id: number, optionId: number, name: string, position: number, v: string, imageUrl: string | null = null) => ({
+        optionValueId: id,
+        optionValue: { id, value: v, imageUrl, position: 0, option: { id: optionId, name, position } },
+    });
+    const tshirt = {
+        id: 7,
+        name: "T-shirt",
+        imageUrl: "tshirt.jpg",
+        supplyPrice: "10.00",
+        margin: "100.00",
+        isActive: true,
+        starReview: "4.50",
+        ProductCategory: { categoryName: "Clothing", isActive: true },
+    };
+    const variantRow = (id: number, extra: object, values: ReturnType<typeof value>[]) => ({
+        id,
+        productId: 7,
+        sku: `TSH-${id}`,
+        supplyPrice: null,
+        margin: null,
+        finalPrice: "20.00",
+        stock: 4,
+        imageUrl: null,
+        isActive: true,
+        isDefault: false,
+        archivedAt: null,
+        Product: tshirt,
+        variantValues: values,
+        ...extra,
+    });
+
+    it("GET /app/products/:id returns the options and the active variants", async () => {
+        vi.spyOn(Product, "findOne").mockResolvedValue({
+            id: 7,
+            imageUrl: "tshirt.jpg",
+            toJSON: () => ({ id: 7, name: "T-shirt", finalPrice: "20.00", maxPrice: "23.00", hasOptions: true }),
+        } as never);
+        vi.mocked(ProductOption.findAll).mockResolvedValue([
+            { id: 2, name: "Size", displayType: "buttons", position: 1, values: [{ id: 11, value: "M", swatchHex: null, imageUrl: null, position: 0 }] },
+            { id: 1, name: "Color", displayType: "swatch", position: 0, values: [{ id: 20, value: "Red", swatchHex: "#c0392b", imageUrl: "red.jpg", position: 0 }] },
+        ] as never);
+        vi.mocked(ProductVariant.findAll).mockResolvedValue([
+            variantRow(102, {}, [value(11, 2, "Size", 1, "M"), value(20, 1, "Color", 0, "Red", "red.jpg")]),
+        ] as never);
+
+        const res = await get("/app/products/7");
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body).toMatchObject({ id: 7, hasOptions: true, maxPrice: "23.00" });
+        expect(body.options.map((o: { name: string }) => o.name)).toEqual(["Size", "Color"]); // order as loaded (position ASC in SQL)
+        expect(body.variants).toEqual([
+            { id: 102, sku: "TSH-102", price: 20, stock: 4, imageUrl: "red.jpg", label: "Red / M", optionValueIds: [11, 20], isActive: true, isDefault: false },
+        ]);
+        // storefront: only active, non-archived variants are loaded
+        expect(vi.mocked(ProductVariant.findAll).mock.calls[0][0]?.where).toEqual({ productId: 7, archivedAt: null, isActive: true });
+    });
+
+    it("GET /app/products/variants returns cart lines in the order asked, without unknown ids", async () => {
+        vi.mocked(ProductVariant.findAll).mockResolvedValue([
+            variantRow(102, {}, [value(11, 2, "Size", 1, "M"), value(20, 1, "Color", 0, "Red", "red.jpg")]),
+            variantRow(101, { isActive: false, sku: null }, [value(12, 2, "Size", 1, "S"), value(20, 1, "Color", 0, "Red", "red.jpg")]),
+        ] as never);
+
+        const res = await get("/app/products/variants?ids=999,101,102,101");
+        expect(res.status).toBe(200);
+        const { items } = await res.json();
+        expect(items.map((i: { variantId: number }) => i.variantId)).toEqual([101, 102]);
+        expect(items[1]).toEqual({
+            lineId: null,
+            variantId: 102,
+            productId: 7,
+            name: "T-shirt",
+            variantLabel: "Red / M",
+            options: [
+                { name: "Color", value: "Red" },
+                { name: "Size", value: "M" },
+            ],
+            sku: "TSH-102",
+            price: 20,
+            stock: 4,
+            imageUrl: "red.jpg",
+            category: "Clothing",
+            starReview: "4.50",
+            isActive: true,
+        });
+        expect(items[0].isActive).toBe(false); // inactive variant: shown, but cannot be bought
+        expect(JSON.stringify(items)).not.toContain("supplyPrice"); // our cost is never sent to customers
+    });
+});
+
+describe("cart lines: bad input is a 400", () => {
+    const send = (method: string, path: string, body?: unknown) =>
+        fetch(base + path, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { "content-type": "application/json", ...bearer(customer) } });
+
+    it.each([
+        ["POST", "/app/cart/lines", { productId: 1, quantity: 1 }], // by product: the line routes need a variant
+        ["POST", "/app/cart/lines", { variantId: 1, quantity: 0 }],
+        ["POST", "/app/cart/lines", { variantId: 1, quantity: 1.5 }],
+        ["POST", "/app/cart/lines", { variantId: -1, quantity: 1 }],
+        ["PATCH", "/app/cart/lines/abc", { quantity: 1 }],
+        ["PATCH", "/app/cart/lines/1", { quantity: -1 }],
+        ["PATCH", "/app/cart/lines/1", { quantity: 1, variantId: 2 }],
+        ["DELETE", "/app/cart/lines/1e3", undefined],
+        ["POST", "/app/cart/merge", [{ productId: 1, productQuantity: 1 }]], // the pre-variants guest cart shape
+        ["POST", "/app/cart/merge", Array.from({ length: 501 }, () => ({ variantId: 1, quantity: 1 }))],
+        ["POST", "/app/cart/reorder/abc", undefined],
+    ])("%s %s", async (method, path, body) => {
+        expect((await send(method, path, body)).status).toBe(400);
+        expect(captured.alerts).toEqual([]);
+    });
+});
+
+describe("admin product document: bad input is a 400", () => {
+    const patch = (body: unknown) =>
+        fetch(`${base}/app/admin/products/update/7`, { method: "PATCH", body: JSON.stringify(body), headers: { "content-type": "application/json", ...bearer(admin) } });
+
+    it.each([
+        [{ options: [{ name: "Size", values: [{ value: "M" }] }] }], // without variants
+        [{ options: [], variants: [{ values: {}, stock: 1 }, { values: {}, stock: 1 }] }], // two variants without options
+        [{ options: [{ name: "Size", values: [{ value: "M" }] }], variants: [{ values: { Color: "Red" }, stock: 1 }] }],
+        [{ options: [], variants: [{ values: {}, stock: 1, finalPrice: 1 }] }], // server-controlled
+        [{ hasOptions: false }],
+        [{ stock: 1, options: [], variants: [{ values: {}, stock: 1 }] }],
+    ])("%j", async (body) => {
+        expect((await patch(body)).status).toBe(400);
+        expect(captured.alerts).toEqual([]);
+    });
+
+    it("GET /app/admin/products/abc is a 400", async () => {
+        expect((await get("/app/admin/products/abc", bearer(admin))).status).toBe(400);
     });
 });

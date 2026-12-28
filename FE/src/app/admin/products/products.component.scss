@@ -291,3 +291,17 @@
         font-size: 0.95rem;
     }
 }
+
+:host ::ng-deep .variants-tag {
+    margin-left: 6px;
+    font-size: 0.68rem;
+    padding: 1px 6px;
+    vertical-align: middle;
+}
+
+.price-from {
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--p-text-muted-color);
+    margin-right: 2px;
+}

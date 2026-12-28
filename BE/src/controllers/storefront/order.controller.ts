@@ -2,7 +2,6 @@ import { NextFunction, Request, Response } from "express";
 import { AuthRequest } from "../../middlewares/authenticate.middleware";
 import { Cart } from "../../models/cart.model";
 import { CartProduct } from "../../models/cartProduct.model";
-import { Product } from "../../models/product.model";
 import { Order } from "../../models/order.model";
 import { OrderStatuses } from "../../enums/order-enums.enum";
 import sequelize from "../../config/database";
@@ -26,6 +25,7 @@ import { addLogContext } from "../../lib/logContext";
 import { logger } from "../../lib/logger";
 import { sanitizeError } from "../../lib/sanitize";
 import { fulfilOrder, transitionOrder } from "../../services/orders.service";
+import { loadVariantDetails } from "../../services/catalog/productView";
 
 interface WebhookRequest extends Request {
     rawBody: Buffer;
@@ -104,10 +104,12 @@ export const getUserOrders = async (req: AuthRequest, res: Response, next: NextF
             include: [
                 {
                     model: OrderProduct,
-                    include: [{ model: Product, attributes: ["name", "imageUrl"] }],
                 },
             ],
-            order: [["createdAt", "DESC"]],
+            order: [
+                ["createdAt", "DESC"],
+                [OrderProduct, "id", "ASC"],
+            ],
         });
 
         const result = orders.map((order: any) => ({
@@ -117,10 +119,14 @@ export const getUserOrders = async (req: AuthRequest, res: Response, next: NextF
             shippingAddress: order.shippingAddress,
             createdAt: order.createdAt,
             products:
-                order.OrderProducts?.map((op: any) => ({
+                // The snapshot taken at checkout, not today's catalogue
+                order.OrderProducts?.map((op: OrderProduct) => ({
                     productId: op.productId,
-                    name: op.Product?.name,
-                    imageUrl: op.Product?.imageUrl,
+                    variantId: op.variantId,
+                    name: op.productName,
+                    variantLabel: op.variantLabel,
+                    sku: op.sku,
+                    imageUrl: op.imageUrl,
                     priceAtPurchase: op.priceAtPurchase,
                     quantity: op.quantity,
                 })) ?? [],
@@ -143,27 +149,22 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response, next:
         const address = await Address.findOne({ where: { id: addressId, userId: user.id } });
         if (!address) throw { status: 400, message: "No matching address" };
 
-        const productsInCart = await CartProduct.findAll({
-            where: { cartId: userCart.id },
-            include: [
-                {
-                    model: Product,
-                    as: "Product",
-                    attributes: ["stock", "finalPrice", "name", "isActive"],
-                },
-            ],
-        });
+        const cartLines = await CartProduct.findAll({ where: { cartId: userCart.id }, order: [["id", "ASC"]] });
+        if (cartLines.length === 0) throw { status: 400, message: "Cart is empty" };
 
-        if (productsInCart.length === 0) throw { status: 400, message: "Cart is empty" };
+        // Price, stock, availability and the order snapshots all come from the variant
+        const details = await loadVariantDetails(cartLines.map((l) => l.variantId));
+        const productsInCart = cartLines
+            .filter((l) => details.has(l.variantId))
+            .map((l) => ({ productId: l.productId, variantId: l.variantId, quantity: l.quantity, variant: details.get(l.variantId)! }));
 
         const errors: string[] = [];
-        productsInCart.forEach((x) => {
-            if (!x.Product.isActive) {
-                errors.push(`"${x.Product.name}" is no longer available. Please remove it from your cart before checking out.`);
-            } else if (x.quantity > x.Product.stock) {
-                errors.push(
-                    `Currently we do not have ${x.quantity} units of ${x.Product.name} in stock. We have ${x.Product.stock} units in stock of that item.`,
-                );
+        productsInCart.forEach(({ variant, quantity }) => {
+            const name = variant.variantLabel ? `${variant.name} (${variant.variantLabel})` : variant.name;
+            if (!variant.isActive) {
+                errors.push(`"${name}" is no longer available. Please remove it from your cart before checking out.`);
+            } else if (quantity > variant.stock) {
+                errors.push(`Currently we do not have ${quantity} units of ${name} in stock. We have ${variant.stock} units in stock of that item.`);
             }
         });
         if (errors.length) {
@@ -174,7 +175,7 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response, next:
         // "Pay" again), so their discount code is not held by an order that will never be paid.
         await supersedePendingOrders(user.id);
 
-        const lines = productsInCart.map((x) => ({ price: x.Product.finalPrice, quantity: x.quantity, isActive: x.Product.isActive }));
+        const lines = productsInCart.map((x) => ({ price: x.variant.price, quantity: x.quantity, isActive: x.variant.isActive }));
 
         // Same evaluation and totals as GET /cart, so the charged amount equals the total the customer saw
         const code = userCart.discountCodeId ? await findCodeById(userCart.discountCodeId) : null;
@@ -232,11 +233,18 @@ export const createPaymentIntent = async (req: AuthRequest, res: Response, next:
                 );
 
                 await OrderProduct.bulkCreate(
-                    productsInCart.map((x) => ({
+                    productsInCart.map(({ productId, variantId, quantity, variant }) => ({
                         orderId: created.id,
-                        productId: x.productId,
-                        priceAtPurchase: x.Product.finalPrice,
-                        quantity: x.quantity,
+                        productId,
+                        variantId,
+                        quantity,
+                        priceAtPurchase: variant.price,
+                        // What was bought, as it was: history and profit do not change with the catalogue
+                        productName: variant.name,
+                        variantLabel: variant.variantLabel,
+                        sku: variant.sku,
+                        imageUrl: variant.imageUrl,
+                        supplyPriceAtPurchase: variant.supplyPrice,
                     })),
                     { transaction: t },
                 );

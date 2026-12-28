@@ -4,9 +4,12 @@ export interface AdminProduct {
     description: string;
     supplyPrice: number;
     margin: number;
-    finalPrice: number;
+    finalPrice: number; // with options: the lowest variant price
+    maxPrice?: number | string | null;
+    hasOptions?: boolean;
+    variantCount?: number; // list only
     imageUrl: string;
-    stock: number;
+    stock: number; // with options: the total of the variants
     starReview: number | null;
     reviewsCount: number;
     isActive: boolean;
@@ -35,4 +38,84 @@ export interface AdminProductsResponse {
         itemsPerPage: number;
         totalPages: number;
     };
+}
+
+// ── Options and variants (GET /admin/products/:id, and the save responses) ──────────────────────
+
+export type OptionDisplayType = "buttons" | "swatch" | "dropdown";
+
+export interface AdminOptionValue {
+    id: number;
+    value: string;
+    swatchHex: string | null;
+    imageUrl: string | null;
+    position: number;
+}
+
+export interface AdminOption {
+    id: number;
+    name: string;
+    displayType: OptionDisplayType;
+    position: number;
+    values: AdminOptionValue[];
+}
+
+export interface AdminVariant {
+    id: number;
+    sku: string | null;
+    price: number;
+    stock: number;
+    imageUrl: string; // resolved
+    ownImageUrl: string | null; // the variant's own image (override)
+    label: string | null;
+    optionValueIds: number[];
+    isActive: boolean;
+    isDefault: boolean;
+    supplyPrice: number | null; // null = the product's
+    margin: number | null;
+}
+
+export interface AdminProductDocument extends AdminProduct {
+    options: AdminOption[];
+    variants: AdminVariant[]; // archived ones are not included
+}
+
+// Body of POST /admin/products/create and PATCH /admin/products/update/:id
+export interface ProductSavePayload {
+    name: string;
+    description: string;
+    productCategoryId: number;
+    supplyPrice: number;
+    margin: number;
+    imageUrl: string;
+    isActive: boolean;
+    options: {
+        id?: number;
+        name: string;
+        displayType: OptionDisplayType;
+        values: { id?: number; value: string; swatchHex: string | null; imageUrl: string | null }[];
+    }[];
+    variants: {
+        id?: number;
+        values: Record<string, string>; // option name -> value
+        sku: string | null;
+        supplyPrice: number | null;
+        margin: number | null;
+        stock: number;
+        stockBefore?: number; // the stock the form loaded (409 STOCK_CHANGED if it changed meanwhile)
+        imageUrl: string | null;
+        isActive: boolean;
+    }[];
+}
+
+// 409 STOCK_CHANGED: orders came in while the form was open
+export interface StockChangedConflict {
+    code: "STOCK_CHANGED";
+    message: string;
+    variants: { id: number; values: Record<string, string>; stockBefore: number; stock: number }[];
+}
+
+export interface BulkUpdateResult {
+    updated: number;
+    skipped: { id: number; reason: "has_options" }[];
 }

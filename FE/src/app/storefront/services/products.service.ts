@@ -3,7 +3,7 @@ import { Injectable } from "@angular/core";
 import { BehaviorSubject, Observable, ObservableLike } from "rxjs";
 import { filtersSubject, getProductsParams, getProductsResponse, productCategory, productDetail } from "../models/products.models";
 import { environment } from "../../../environments/environment";
-import { getCartProductsResponse } from "../models/cart.models";
+import { cartProduct } from "../models/cart.models";
 
 @Injectable({
     providedIn: "root",
@@ -24,10 +24,11 @@ export class ProductsService {
         });
     }
 
-    public getSpecificProducts(productsIds: number[]): Observable<getCartProductsResponse> {
-        return this.http.get<getCartProductsResponse>(`${environment.apiUrl}/products/specificProducts`, {
+    // The guest cart's lines (the browser keeps only variant ids and quantities)
+    public getVariantsForCart(variantIds: number[]): Observable<{ items: cartProduct[] }> {
+        return this.http.get<{ items: cartProduct[] }>(`${environment.apiUrl}/products/variants`, {
             observe: "body",
-            params: { productsIds },
+            params: { ids: variantIds.join(",") },
         });
     }
 

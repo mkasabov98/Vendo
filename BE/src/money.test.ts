@@ -73,6 +73,7 @@ import { OrderProduct } from "./models/orderProduct.model";
 import { OrderStatusHistory } from "./models/orderStatusHistory.model";
 import { Outbox } from "./models/outbox.model";
 import { Product } from "./models/product.model";
+import { ProductVariant } from "./models/productVariant.model";
 import { User } from "./models/user.model";
 import { fulfilOrder, transitionOrder } from "./services/orders.service";
 import { kickOutbox, processOutboxBatch } from "./services/outbox.service";
@@ -92,6 +93,21 @@ const PI = "pi_test_1";
 let order: { id: number; userId: number; status: Status; stripePaymentIntentId: string; update: (values: object) => Promise<void> } | null;
 let refundQueued: boolean;
 let stock: number;
+// One variant (id 11) of product 1, as both the stock service and loadVariantDetails read it
+const mugVariant = () => ({
+    id: 11,
+    productId: 1,
+    stock,
+    finalPrice: "10.00",
+    sku: null,
+    supplyPrice: null,
+    margin: null,
+    imageUrl: null,
+    isActive: true,
+    archivedAt: null,
+    variantValues: [],
+    Product: { name: "Mug", imageUrl: "mug.jpg", supplyPrice: "5.00", margin: "100.00", isActive: true, starReview: null, ProductCategory: { categoryName: "Home", isActive: true } },
+});
 
 beforeEach(async () => {
     await new Promise((resolve) => setTimeout(resolve, 5)); // let a kicked outbox finish
@@ -107,11 +123,13 @@ beforeEach(async () => {
     vi.spyOn(Order, "findByPk").mockImplementation((async () => order) as never);
     vi.spyOn(Order, "findAll").mockImplementation((async () => (order ? [order] : [])) as never);
     vi.spyOn(OrderStatusHistory, "create").mockResolvedValue({} as never);
-    vi.spyOn(OrderProduct, "findAll").mockResolvedValue([{ productId: 1, quantity: 2 }] as never);
-    vi.spyOn(Product, "findAll").mockImplementation((async () => [{ id: 1, stock }]) as never);
-    vi.spyOn(Product, "increment").mockResolvedValue([] as never);
-    vi.spyOn(Product, "decrement").mockResolvedValue([] as never);
+    vi.spyOn(OrderProduct, "findAll").mockResolvedValue([{ productId: 1, variantId: 11, quantity: 2 }] as never);
+    // Stock is per variant (services/catalog/stock.ts); products are only locked and deactivated
+    vi.spyOn(Product, "findAll").mockResolvedValue([{ id: 1 }] as never);
     vi.spyOn(Product, "update").mockResolvedValue([1] as never);
+    vi.spyOn(ProductVariant, "findAll").mockImplementation((async () => [mugVariant()]) as never);
+    vi.spyOn(ProductVariant, "increment").mockResolvedValue([] as never);
+    vi.spyOn(ProductVariant, "decrement").mockResolvedValue([] as never);
     vi.spyOn(Cart, "findOne").mockResolvedValue(null);
     vi.spyOn(Outbox, "findOrCreate").mockResolvedValue([{}, true] as never);
     vi.spyOn(Outbox, "create").mockResolvedValue({} as never);
@@ -163,6 +181,7 @@ describe("T1: a payment nobody can fulfil", () => {
 describe("T2: success is only logged once it is committed", () => {
     it("fulfilled", async () => {
         await webhook("payment_intent.succeeded");
+        expect(vi.mocked(ProductVariant.decrement).mock.calls.map((c) => [c[1].by, (c[1].where as { id: number }).id])).toEqual([[2, 11]]);
         expect(logged("payment.fulfilled")[0]).toMatchObject({ level: "info", orderId: 7, paymentIntentId: PI, source: "webhook" });
         expect(logged("order.status_changed")[0]).toMatchObject({ from: "Pending", to: "Paid", actorType: "system", paymentIntentId: PI });
         expect(alerted()).toEqual([]);
@@ -204,6 +223,8 @@ describe("T2: success is only logged once it is committed", () => {
     it("so is a refund for an admin's cancellation", async () => {
         order!.status = Status.Paid;
         await transitionOrder(7, Status.Cancelled, { type: "admin", id: 1 }, { reason: "changed_by_admin" });
+        // the stock of the paid order goes back to its variant
+        expect(vi.mocked(ProductVariant.increment).mock.calls.map((c) => [c[1].by, (c[1].where as { id: number }).id])).toEqual([[2, 11]]);
         expect(logged("payment.refund_queued")[0]).toMatchObject({ orderId: 7, reason: "changed_by_admin" });
     });
 });
@@ -249,7 +270,7 @@ function stubCheckout() {
     vi.spyOn(User, "findByPk").mockResolvedValue({ id: 13, role: 0, email: "bob@example.com", tokenVersion: 0 } as never);
     vi.mocked(Cart.findOne).mockResolvedValue({ id: 3, discountCodeId: null } as never);
     vi.spyOn(Address, "findOne").mockResolvedValue({ country: "BG", city: "Sofia", address: "StreetMarker 7" } as never);
-    vi.spyOn(CartProduct, "findAll").mockResolvedValue([{ productId: 1, quantity: 1, Product: { isActive: true, stock: 5, finalPrice: 10, name: "Mug" } }] as never);
+    vi.spyOn(CartProduct, "findAll").mockResolvedValue([{ productId: 1, variantId: 11, quantity: 1 }] as never);
     vi.mocked(Order.findAll).mockResolvedValue([]);
     vi.spyOn(Order, "create").mockResolvedValue({ id: 8 } as never);
     vi.spyOn(OrderProduct, "bulkCreate").mockResolvedValue([]);
@@ -267,6 +288,21 @@ describe("checkout", () => {
     it("logs the payment, so its id finds the whole story", async () => {
         stubCheckout();
         expect((await checkout()).status).toBe(200);
+        // The order line is the variant, with what was bought as it was (snapshots)
+        expect(vi.mocked(OrderProduct.bulkCreate).mock.calls[0][0]).toEqual([
+            {
+                orderId: 8,
+                productId: 1,
+                variantId: 11,
+                quantity: 1,
+                priceAtPurchase: 10,
+                productName: "Mug",
+                variantLabel: null,
+                sku: null,
+                imageUrl: "mug.jpg",
+                supplyPriceAtPurchase: 5,
+            },
+        ]);
         expect(logged("checkout.intent_created")[0]).toMatchObject({ orderId: 8, paymentIntentId: PI, totalCents: 1000, userId: 13 });
         expect(JSON.stringify(state.lines)).not.toMatch(/secret_X|StreetMarker/);
     });

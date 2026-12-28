@@ -1,19 +1,33 @@
-export interface updateCartProductResponse {
-    productId: number;
+// POST /cart/lines, PATCH /cart/lines/:lineId
+export interface cartLineResponse {
+    lineId: number;
+    variantId?: number;
     quantity: number;
 }
 
+// One cart line = one variant. Logged in: from GET /cart (lineId set). Guest: from
+// GET /products/variants (lineId null) plus the quantity kept in the browser.
 export interface cartProduct {
+    lineId: number | null;
     productId: number;
+    variantId: number;
     quantity?: number;
     name: string;
-    starReview: number;
-    description: string;
+    variantLabel: string | null; // "Red / M"
+    options: { name: string; value: string }[];
+    sku: string | null;
+    starReview: number | string | null;
     category: string;
-    stock: number;
+    stock: number; // of the variant
     price: number;
     imageUrl: string;
     isActive: boolean;
+}
+
+// The guest cart in localStorage: variant ids and quantities only
+export interface guestCartLine {
+    variantId: number;
+    quantity: number;
 }
 
 // Money is calculated by the backend (GET /cart) in integer cents; the UI only displays it.
@@ -82,10 +96,11 @@ export interface checkoutConflict {
     discount?: cartDiscount | null;
 }
 
-// Result of merging the guest cart into the user's cart after login (PATCH /cart/updateCart)
+// Result of adding many variants at once: guest cart merge after login (POST /cart/merge) and
+// re-order (POST /cart/reorder/:orderId)
 export interface mergeCartResponse {
     message: string;
-    merged: { productId: number; added: number }[];
-    adjusted: { productId: number; requested: number; added: number }[];
-    skipped: { productId: number; requested: number; reason: "not_found" | "unavailable" | "out_of_stock" }[];
+    merged: { variantId: number; productId: number; added: number }[];
+    adjusted: { variantId: number; productId: number; requested: number; added: number }[];
+    skipped: { variantId: number; productId: number | null; requested: number; reason: "not_found" | "unavailable" | "out_of_stock" }[];
 }

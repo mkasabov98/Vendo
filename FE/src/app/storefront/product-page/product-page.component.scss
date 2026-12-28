@@ -191,6 +191,134 @@
     i { flex-shrink: 0; }
 }
 
+.price-from {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--p-text-muted-color);
+    margin-right: 4px;
+}
+
+.variant-sku {
+    font-size: 0.78rem;
+    color: var(--p-text-muted-color);
+    letter-spacing: 0.03em;
+
+    &.sku-pending { visibility: hidden; } // not "hidden": a global utility class hides with display:none
+}
+
+// ── Option pickers ───────────────────────────────────────────────────────
+.option-pickers {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.option-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.option-label {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 0.85rem;
+
+    .option-name {
+        font-weight: 700;
+        color: var(--p-surface-800);
+    }
+
+    .option-chosen {
+        color: var(--p-text-muted-color);
+    }
+}
+
+.option-values {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.option-value {
+    position: relative;
+    min-width: 44px;
+    height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--p-surface-300);
+    border-radius: var(--p-border-radius-md);
+    background: var(--p-surface-0);
+    color: var(--p-surface-800);
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color var(--p-app-transition-base), box-shadow var(--p-app-transition-base);
+
+    &:hover:not(:disabled) {
+        border-color: var(--p-primary-400);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--p-primary-400);
+        outline-offset: 2px;
+    }
+
+    &.selected {
+        border-color: var(--p-primary-600);
+        box-shadow: 0 0 0 1px var(--p-primary-600);
+        color: var(--p-primary-700);
+    }
+
+    // Exists, but out of stock: crossed out, still selectable ("Sold out")
+    &.sold-out {
+        color: var(--p-surface-400);
+        background: linear-gradient(to top right, transparent calc(50% - 1px), var(--p-surface-300) 50%, transparent calc(50% + 1px));
+    }
+
+    // No variant with this value and the other choices
+    &:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+        border-style: dashed;
+    }
+
+    &.swatch {
+        width: 40px;
+        min-width: 40px;
+        padding: 0;
+        border-radius: var(--p-border-radius-full);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+
+        &.selected {
+            box-shadow: 0 0 0 2px var(--p-surface-0), 0 0 0 4px var(--p-primary-600);
+        }
+
+        &.sold-out::after {
+            content: "";
+            position: absolute;
+            inset: 50% 4px auto;
+            height: 2px;
+            background: var(--p-surface-500);
+            transform: rotate(-45deg);
+        }
+    }
+
+    .swatch-dot {
+        width: 30px;
+        height: 30px;
+        border-radius: var(--p-border-radius-full);
+        border: 1px solid rgba(0, 0, 0, 0.12);
+    }
+}
+
+:host ::ng-deep .option-dropdown {
+    min-width: 220px;
+}
+
 .add-to-cart-row {
     display: flex;
     align-items: center;

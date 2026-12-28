@@ -62,7 +62,7 @@ export class CartComponent implements OnInit, OnDestroy {
 
     onPaymentComplete() {
         this.paymentComplete = true;
-        localStorage.removeItem("localCart");
+        this.cartService.clearGuestCart();
         this.cartService.cartItemsSubject$.next(0);
     }
 

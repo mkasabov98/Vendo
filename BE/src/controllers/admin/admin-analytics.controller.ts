@@ -47,7 +47,7 @@ export const getAnalyticsTimeseries = async (req: AuthRequest, res: Response, ne
             ) as Promise<any[]>,
             sequelize.query(
                 `SELECT ${orderExpr} AS period,
-                        ROUND(SUM((op.priceAtPurchase - p.supplyPrice) * op.quantity), 2) AS profit
+                        ROUND(SUM((op.priceAtPurchase - op.supplyPriceAtPurchase) * op.quantity), 2) AS profit
                  FROM Orders o
                  JOIN OrderProducts op ON op.orderId = o.id
                  JOIN Products p ON p.id = op.productId
@@ -132,7 +132,7 @@ export const getAnalyticsBreakdown = async (req: AuthRequest, res: Response, nex
                 `SELECT op.productId, p.name, pc.categoryName AS category,
                         CAST(SUM(op.quantity) AS UNSIGNED) AS unitsSold,
                         ROUND(SUM(op.quantity * op.priceAtPurchase), 2) AS revenue,
-                        ROUND(SUM((op.priceAtPurchase - p.supplyPrice) * op.quantity), 2) AS profit
+                        ROUND(SUM((op.priceAtPurchase - op.supplyPriceAtPurchase) * op.quantity), 2) AS profit
                  FROM Orders o
                  JOIN OrderProducts op ON op.orderId = o.id
                  JOIN Products p ON p.id = op.productId
@@ -155,9 +155,9 @@ export const getAnalyticsBreakdown = async (req: AuthRequest, res: Response, nex
             ) as Promise<any[]>,
             sequelize.query(
                 `SELECT pc.categoryName AS category,
-                        ROUND(SUM((op.priceAtPurchase - p.supplyPrice) * op.quantity)
+                        ROUND(SUM((op.priceAtPurchase - op.supplyPriceAtPurchase) * op.quantity)
                               / NULLIF(SUM(op.quantity * op.priceAtPurchase), 0) * 100, 1) AS marginPct,
-                        ROUND(SUM((op.priceAtPurchase - p.supplyPrice) * op.quantity), 2) AS profit,
+                        ROUND(SUM((op.priceAtPurchase - op.supplyPriceAtPurchase) * op.quantity), 2) AS profit,
                         ROUND(SUM(op.quantity * op.priceAtPurchase), 2) AS revenue
                  FROM Orders o
                  JOIN OrderProducts op ON op.orderId = o.id

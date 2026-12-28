@@ -33,7 +33,7 @@
         <app-load-error title="We couldn't load your cart" [detail]="loadError" (retry)="fetchCartProducts()" />
     } @else {
     <div class="table-wrapper">
-        <p-table [value]="products" styleClass="cart-products-table">
+        <p-table [value]="products" [dataKey]="'variantId'" styleClass="cart-products-table">
             <ng-template #header>
                 <tr class="cart-table-header">
                     <th class="col-product" colspan="2">Product</th>
@@ -43,17 +43,20 @@
             </ng-template>
             <ng-template #body let-product>
                 <tr class="table-row" [class.unavailable-row]="!product.isActive">
-                    <td class="col-image product-img-link" (click)="navigateToProduct(product.productId)">
+                    <td class="col-image product-img-link" (click)="navigateToProduct(product)">
                         <img [src]="product.imageUrl" [alt]="product.name" (error)="onImageError($event)" />
                     </td>
                     <td class="col-product">
                         <div class="product-content">
                             <span class="product-name">{{ product.name }}</span>
+                            @if (product.variantLabel) {
+                                <span class="variant-label">{{ product.variantLabel }}</span>
+                            }
                             @if (!product.isActive) {
                                 <span class="unavailable-label">No longer available</span>
                             } @else {
                                 <div class="product-meta">
-                                    <span class="product-unit-price">${{ product.price }} each</span>
+                                    <span class="product-unit-price">${{ product.price | number: '1.2-2' }} each</span>
                                     <p-tag [value]="product.inventoryStatus" [severity]="product.severityStatus" />
                                 </div>
                                 @if (product.quantity >= product.stock && product.stock > 0) {
@@ -73,11 +76,11 @@
                                 severity="danger"
                                 [text]="true"
                                 size="small"
-                                (onClick)="removeUnavailable(product.productId)"
+                                (onClick)="removeUnavailable(product)"
                             />
                         } @else {
                             <div class="qty-stepper">
-                                <button class="qty-btn" (click)="handleAction(product.productId, product.quantity, 'decrement')">
+                                <button class="qty-btn" aria-label="Decrease quantity" (click)="handleAction(product, 'decrement')">
                                     <i class="pi pi-minus"></i>
                                 </button>
                                 <span class="qty-value">{{ product.quantity }}</span>
@@ -85,9 +88,9 @@
                                     [pTooltip]="product.quantity >= product.stock ? 'Maximum available stock reached' : ''"
                                     tooltipPosition="top"
                                     style="display:inline-flex">
-                                    <button class="qty-btn"
+                                    <button class="qty-btn" aria-label="Increase quantity"
                                         [disabled]="product.quantity >= product.stock"
-                                        (click)="handleAction(product.productId, product.quantity, 'increment')">
+                                        (click)="handleAction(product, 'increment')">
                                         <i class="pi pi-plus"></i>
                                     </button>
                                 </span>

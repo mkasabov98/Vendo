@@ -4,7 +4,7 @@ import { Order } from "../models/order.model";
 import { OrderProduct } from "../models/orderProduct.model";
 import { OrderStatusHistory } from "../models/orderStatusHistory.model";
 import { Outbox } from "../models/outbox.model";
-import { Product } from "../models/product.model";
+import { returnStock, takeStock } from "./catalog/stock";
 import { Cart } from "../models/cart.model";
 import { CartProduct } from "../models/cartProduct.model";
 import { consumeRedemption, releaseRedemption } from "./promotions/promotion.service";
@@ -103,12 +103,10 @@ async function applySideEffects(order: Order, from: OrderStatuses, to: OrderStat
     const paymentCaptured = from === OrderStatuses.Paid || from === OrderStatuses.Shipped || options.refundPayment === true;
 
     if (from === OrderStatuses.Paid || from === OrderStatuses.Shipped) {
-        // Stock was taken when the payment succeeded: give it back. Products deactivated because they
-        // sold out stay inactive — reactivating them is the admin's decision.
-        const lines = await OrderProduct.findAll({ where: { orderId: order.id }, order: [["productId", "ASC"]], transaction: t });
-        for (const line of lines) {
-            await Product.increment("stock", { by: line.quantity, where: { id: line.productId }, transaction: t });
-        }
+        // Stock was taken when the payment succeeded: give it back to the variants. Products deactivated
+        // because they sold out stay inactive — reactivating them is the admin's decision.
+        const lines = await OrderProduct.findAll({ where: { orderId: order.id }, attributes: ["productId", "variantId", "quantity"], transaction: t });
+        await returnStock(lines.map((l) => ({ productId: l.productId, variantId: l.variantId, quantity: l.quantity })), t);
     }
 
     if (from === OrderStatuses.Pending) {
@@ -150,21 +148,13 @@ export async function fulfilOrder(paymentIntentId: string, source: "webhook" | "
             return { result: "ignored" as const, orderId: order?.id };
         }
 
-        const lines = await OrderProduct.findAll({ where: { orderId: order.id }, order: [["productId", "ASC"]], transaction: t });
-        // Lock all products in one query, in id order (consistent lock order avoids deadlocks).
-        const products = await Product.findAll({
-            where: { id: lines.map((l) => l.productId) },
-            order: [["id", "ASC"]],
-            lock: t.LOCK.UPDATE,
-            transaction: t,
-        });
-        const productById = new Map(products.map((p) => [p.id, p]));
-
-        const shortage = lines.some((l) => {
-            const p = productById.get(l.productId);
-            return !p || p.stock < l.quantity;
-        });
-        if (shortage) {
+        const lines = await OrderProduct.findAll({ where: { orderId: order.id }, attributes: ["productId", "variantId", "quantity"], transaction: t });
+        // Take the stock of every variant (locks products, then variants). If one ran out meanwhile, nothing
+        // is taken and the order is cancelled and refunded. Everything below is in the same transaction, so
+        // if marking the order Paid fails, the stock taken here is rolled back too.
+        const stockLines = lines.map((l) => ({ productId: l.productId, variantId: l.variantId, quantity: l.quantity }));
+        const taken = await takeStock(stockLines, t);
+        if (!taken.ok) {
             await transitionOrder(order.id, OrderStatuses.Cancelled, { type: "system" }, { transaction: tx, reason: "insufficient_stock", refundPayment: true });
             return { result: "cancelled_insufficient_stock" as const, orderId: order.id };
         }
@@ -173,11 +163,6 @@ export async function fulfilOrder(paymentIntentId: string, source: "webhook" | "
             transaction: tx,
             reason: source === "webhook" ? "payment_succeeded" : "payment_succeeded_missed_webhook",
         });
-
-        for (const line of lines) {
-            await Product.decrement("stock", { by: line.quantity, where: { id: line.productId }, transaction: t });
-            await Product.update({ isActive: false }, { where: { id: line.productId, stock: 0 }, transaction: t });
-        }
 
         const userCart = await Cart.findOne({ where: { userId: order.userId }, transaction: t });
         if (userCart) {

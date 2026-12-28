@@ -1,6 +1,8 @@
 import { Component, Input, OnDestroy, OnInit } from "@angular/core";
 import { cardProduct } from "../models/products.models";
+import { DecimalPipe } from "@angular/common";
 import { Button } from "primeng/button";
+import { TooltipModule } from "primeng/tooltip";
 import { AuthService } from "../../auth/services/auth.service";
 import { Subject, take, takeUntil } from "rxjs";
 import { loggedUser, UserRoles } from "../../auth/models/auth.models";
@@ -10,7 +12,7 @@ import { Router } from "@angular/router";
 
 @Component({
     selector: "app-product-card",
-    imports: [Button],
+    imports: [DecimalPipe, Button, TooltipModule],
     templateUrl: "./product-card.component.html",
     styleUrl: "./product-card.component.scss",
     standalone: true,
@@ -50,11 +52,22 @@ export class ProductCardComponent implements OnInit, OnDestroy {
         this.router.navigate(["/vendo/product", this.product.id]);
     }
 
+    // The variants' prices differ: the card shows "From" the lowest
+    get isPriceRange(): boolean {
+        return this.product.maxPrice !== null && Number(this.product.maxPrice) > Number(this.product.finalPrice);
+    }
+
+    chooseOptions(event$: Event) {
+        event$.stopPropagation();
+        this.router.navigate(["/vendo/product", this.product.id]);
+    }
+
+    // Products without options: adds their only variant (stock = the product's)
     addToCart(event$: Event) {
         event$.stopPropagation();
-        if (this.product.stock === 0 || this.product.isActive === false) return;
+        if (this.product.stock === 0 || this.product.isActive === false || !this.product.defaultVariantId) return;
         this.cartService
-            .addToCart(this.product.id, 1, this.product.stock, this.loggedUser.id === NO_USER.id)
+            .addToCart(this.product.defaultVariantId, 1, this.product.stock, this.loggedUser.id === NO_USER.id)
             .pipe(take(1))
             .subscribe();
     }

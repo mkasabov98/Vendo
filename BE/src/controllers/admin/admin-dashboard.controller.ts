@@ -101,7 +101,7 @@ export const getDashboardStats = async (req: AuthRequest, res: Response, next: N
                     pc.categoryName AS category,
                     CAST(SUM(op.quantity) AS UNSIGNED) AS unitsSold,
                     ROUND(SUM(op.quantity * op.priceAtPurchase), 2) AS revenue,
-                    ROUND(SUM((op.priceAtPurchase - p.supplyPrice) * op.quantity), 2) AS profit
+                    ROUND(SUM((op.priceAtPurchase - op.supplyPriceAtPurchase) * op.quantity), 2) AS profit
              FROM OrderProducts op
              JOIN Orders o  ON o.id  = op.orderId
              JOIN Products p ON p.id = op.productId
@@ -120,9 +120,9 @@ export const getDashboardStats = async (req: AuthRequest, res: Response, next: N
             },
         );
 
-        // Profit = (priceAtPurchase - supplyPrice) * quantity, same filters as revenue
+        // Profit = (priceAtPurchase - supplyPriceAtPurchase) * quantity (cost as it was when sold), same filters as revenue
         const profitRow: any[] = await sequelize.query(
-            `SELECT ROUND(SUM((op.priceAtPurchase - p.supplyPrice) * op.quantity), 2) AS profit
+            `SELECT ROUND(SUM((op.priceAtPurchase - op.supplyPriceAtPurchase) * op.quantity), 2) AS profit
              FROM OrderProducts op
              JOIN Orders o ON o.id = op.orderId
              JOIN Products p ON p.id = op.productId

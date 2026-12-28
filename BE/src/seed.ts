@@ -19,6 +19,7 @@ import { UserRoles } from "./enums/user-enums.enum";
 import { OrderStatuses } from "./enums/order-enums.enum";
 import { QueryTypes } from "sequelize";
 import { assertSeedAllowed } from "./seed-guard";
+import { seedVariants, variantPicker } from "./seed-variants";
 
 const fp = (supplyPrice: number, margin: number) => supplyPrice + supplyPrice * (margin / 100);
 
@@ -2516,6 +2517,13 @@ async function seed() {
     );
     console.log("Products seeded.");
 
+    // ── Options & variants (seed-variants.ts) ─────────────────────────────
+    // Every product gets variants; Products.finalPrice / maxPrice / stock / hasOptions are recomputed from them.
+    const variantSummary = await seedVariants(products);
+    console.log(`Variants seeded: ${variantSummary.variants} (${variantSummary.withOptions} products with options).`);
+    // Order and cart lines below are written by product; this adds the variant and the checkout snapshots
+    const lines = await variantPicker();
+
     const [
         headphones,
         smartWatch,
@@ -2851,7 +2859,7 @@ async function seed() {
     console.log("Named orders seeded.");
 
     // ── Order Products for named orders ────────────────────────────────────
-    await OrderProduct.bulkCreate([
+    await OrderProduct.bulkCreate(lines.orderLines([
         { orderId: aliceO1.id, productId: headphones.id, priceAtPurchase: headphones.finalPrice, quantity: 1 },
         { orderId: aliceO1.id, productId: smartWatch.id, priceAtPurchase: smartWatch.finalPrice, quantity: 1 },
         { orderId: aliceO1.id, productId: yogaMat.id, priceAtPurchase: yogaMat.finalPrice, quantity: 1 },
@@ -2916,7 +2924,7 @@ async function seed() {
         { orderId: userO4.id, productId: puzzle.id, priceAtPurchase: puzzle.finalPrice, quantity: 1 },
         { orderId: userO4.id, productId: rainJacket.id, priceAtPurchase: rainJacket.finalPrice, quantity: 1 },
         { orderId: userO4.id, productId: sandals.id, priceAtPurchase: sandals.finalPrice, quantity: 1 },
-    ]);
+    ]));
     console.log("Named order products seeded.");
 
     // ── Reviews ────────────────────────────────────────────────────────────
@@ -3444,7 +3452,7 @@ async function seed() {
     const [daveO1, eveO1, frankO1, graceO1, henryO1, ivanO1, janeO1, kateO1, aliceNewO, bobNewO, carolNewO, userNewO] = extraReviewOrders;
     console.log("Extra review orders seeded.");
 
-    await OrderProduct.bulkCreate([
+    await OrderProduct.bulkCreate(lines.orderLines([
         // dave
         { orderId: daveO1.id, productId: headphones.id, priceAtPurchase: headphones.finalPrice, quantity: 1 },
         { orderId: daveO1.id, productId: keyboard.id, priceAtPurchase: keyboard.finalPrice, quantity: 1 },
@@ -3538,7 +3546,7 @@ async function seed() {
         { orderId: userNewO.id, productId: magnesium.id, priceAtPurchase: magnesium.finalPrice, quantity: 1 },
         { orderId: userNewO.id, productId: blueGlasses.id, priceAtPurchase: blueGlasses.finalPrice, quantity: 1 },
         { orderId: userNewO.id, productId: smartThermostat.id, priceAtPurchase: smartThermostat.finalPrice, quantity: 1 },
-    ]);
+    ]));
     console.log("Extra review order products seeded.");
 
     await Review.bulkCreate([
@@ -3914,7 +3922,7 @@ async function seed() {
             analyticsOpRows.push({ orderId: analyticsOrders[idx].id, productId: product.id, priceAtPurchase: product.finalPrice, quantity: 1 });
         }
     }
-    await OrderProduct.bulkCreate(analyticsOpRows);
+    await OrderProduct.bulkCreate(lines.orderLines(analyticsOpRows));
     console.log(`Analytics orders seeded: ${analyticsOrders.length} orders.`);
 
     // ── Carts ──────────────────────────────────────────────────────────────
@@ -3924,7 +3932,7 @@ async function seed() {
         { userId: bob.id },
         { userId: carol.id },
     ]);
-    await CartProduct.bulkCreate([
+    await CartProduct.bulkCreate(lines.cartLines([
         { cartId: cartUser.id, productId: weightBench.id, quantity: 1 },
         { cartId: cartUser.id, productId: cyclingGloves.id, quantity: 1 },
         { cartId: cartAlice.id, productId: wirelessCharger.id, quantity: 2 },
@@ -3935,7 +3943,7 @@ async function seed() {
         { cartId: cartBob.id, productId: slipOns.id, quantity: 1 },
         { cartId: cartCarol.id, productId: controllerStation.id, quantity: 1 },
         { cartId: cartCarol.id, productId: whiteboard.id, quantity: 1 },
-    ]);
+    ]));
     console.log("Carts seeded.");
 
     // ── Promotions & discount codes ────────────────────────────────────────
@@ -4081,7 +4089,7 @@ async function seed() {
     console.log("  User   → alice@shop.com  / Alice1234!");
     console.log("  User   → bob@shop.com    / Bob1234!");
     console.log("  User   → carol@shop.com  / Carol1234!");
-    console.log(`Total products: ${products.length}`);
+    console.log(`Total products: ${products.length} (${variantSummary.withOptions} with options, ${variantSummary.variants} variants)`);
     console.log(`\nTotal orders: ${orders.length + extraReviewOrders.length + analyticsOrders.length}`);
     console.log(`Total users:  ${users.length + regUsers.length}`);
     console.log(`\nDiscount codes (10% off, 30 days):`);
