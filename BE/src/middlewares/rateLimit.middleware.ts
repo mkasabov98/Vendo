@@ -54,3 +54,16 @@ export const registerIpLimiter = limiter("register_ip", ONE_HOUR, 5, "Too many a
 export const discountCodeLimiter = limiter("discount_code", FIFTEEN_MINUTES, 20, "Too many discount code attempts. Please try again in 15 minutes.", {
     keyGenerator: (req: Request) => `discount-user:${(req as Request & { user?: { id: number } }).user?.id ?? "anonymous"}`,
 });
+
+// Excel exports and imports (EXCEL-TEMPLATES-PLAN.md, Phase 0.4), per admin (the routes are behind
+// authenticate). Exports can be heavy queries; this stops a stuck button or script from hammering the DB.
+const TEN_MINUTES = 10 * 60 * 1000;
+const perAdmin = (prefix: string) => (req: Request) => `${prefix}:${(req as Request & { user?: { id: number } }).user?.id ?? "anonymous"}`;
+
+export const exportLimiter = limiter("excel_export", TEN_MINUTES, 30, "Too many exports. Please wait a few minutes and try again.", {
+    keyGenerator: perAdmin("export-user"),
+});
+// A dry run and an apply count as two.
+export const importLimiter = limiter("excel_import", TEN_MINUTES, 60, "Too many imports. Please wait a few minutes and try again.", {
+    keyGenerator: perAdmin("import-user"),
+});

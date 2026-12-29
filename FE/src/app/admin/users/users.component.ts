@@ -14,10 +14,11 @@ import { TooltipModule } from "primeng/tooltip";
 import { SkeletonModule } from "primeng/skeleton";
 import { TagModule } from "primeng/tag";
 import { PasswordModule } from "primeng/password";
-import { AdminUsersService } from "../services/admin-users.service";
+import { AdminUsersService, CustomerFilters } from "../services/admin-users.service";
 import { AdminCustomer, AdminUser, CustomerOrder, AdminCustomersParams } from "../models/admin-users.models";
 import { OrderStatus, ORDER_STATUS_LABEL, ORDER_STATUS_SEVERITY } from "../../storefront/models/order.models";
 import { ToastService } from "../../shared/services/toast.service";
+import { ExportButtonComponent } from "../shared/export-button/export-button.component";
 
 @Component({
     selector: "app-admin-users",
@@ -37,6 +38,7 @@ import { ToastService } from "../../shared/services/toast.service";
         SkeletonModule,
         TagModule,
         PasswordModule,
+        ExportButtonComponent,
     ],
     templateUrl: "./users.component.html",
     styleUrl: "./users.component.scss",
@@ -114,15 +116,24 @@ export class UsersComponent implements OnInit, OnDestroy {
         this.loadCustomers();
     }
 
+    // The search and sort of the last load, i.e. what the table shows (the search is debounced, so the
+    // box can hold text that is not applied yet)
+    private appliedCustomerFilters: CustomerFilters | null = null;
+
+    private currentCustomerFilters(): CustomerFilters {
+        const filters: CustomerFilters = { sortBy: this.sortBy, sortDir: this.sortDir };
+        if (this.searchValue.trim()) filters.search = this.searchValue.trim();
+        return filters;
+    }
+
+    // Arrow function: the export button calls it on click
+    readonly exportCustomersRequest = () => this.usersService.exportCustomers(this.appliedCustomerFilters ?? this.currentCustomerFilters());
+    readonly exportCustomersConfirm = "This file contains customer email addresses. Store it securely and delete it when you no longer need it.";
+
     loadCustomers() {
         this.loadingCustomers = true;
-        const params: AdminCustomersParams = {
-            pageNumber: this.pageNumber,
-            itemsPerPage: this.itemsPerPage,
-            sortBy: this.sortBy,
-            sortDir: this.sortDir,
-        };
-        if (this.searchValue.trim()) params.search = this.searchValue.trim();
+        this.appliedCustomerFilters = this.currentCustomerFilters();
+        const params: AdminCustomersParams = { pageNumber: this.pageNumber, itemsPerPage: this.itemsPerPage, ...this.appliedCustomerFilters };
 
         this.usersService
             .getCustomers(params)

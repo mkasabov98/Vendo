@@ -481,10 +481,10 @@ export async function duplicatePromotion(id: number, adminId: number) {
 
 // ── Codes ────────────────────────────────────────────────────────────────────
 
-export async function listCodes(id: number, q: { search?: string; status?: string; pageNumber?: number; itemsPerPage?: number }) {
-    const p = await mustFind(id);
-    const pageNumber = q.pageNumber ?? 1;
-    const itemsPerPage = q.itemsPerPage ?? 20;
+type CodeFilters = { search?: string; status?: string; issuedSince?: Date };
+
+// WHERE for a promotion's codes, shared by the code list and its Excel export
+function codesFilter(id: number, q: CodeFilters) {
     const conditions = ["dc.promotionId = :id"];
     const repl: Record<string, unknown> = { id, active: ACTIVE };
     if (q.search) {
@@ -496,17 +496,56 @@ export async function listCodes(id: number, q: { search?: string; status?: strin
     if (q.status === "used") conditions.push(usedExpr);
     if (q.status === "expired") conditions.push(`NOT ${usedExpr} AND dc.expirationDate IS NOT NULL AND dc.expirationDate <= UTC_TIMESTAMP()`);
     if (q.status === "available") conditions.push(`NOT ${usedExpr} AND (dc.expirationDate IS NULL OR dc.expirationDate > UTC_TIMESTAMP())`);
-    const where = conditions.join(" AND ");
+    // issued since: the codes an import just issued ("Download issued codes")
+    if (q.issuedSince) {
+        conditions.push("dc.createdAt >= :issuedSince");
+        repl.issuedSince = toSqlUtc(q.issuedSince);
+    }
+    return { where: conditions.join(" AND "), repl };
+}
+
+const CODE_COLUMNS_SQL = `dc.id, dc.code, dc.userId, u.email, dc.createdAt AS issuedAt, dc.expirationDate AS expiresAt,
+                dc.discountType, dc.percentBp, dc.amountOffCents, dc.minSubtotalCents,
+                (SELECT COUNT(*) FROM DiscountRedemptions r WHERE r.discountCodeId = dc.id AND r.status IN (:active)) AS uses,
+                (SELECT MAX(r.orderId) FROM DiscountRedemptions r WHERE r.discountCodeId = dc.id AND r.status = 'consumed') AS lastOrderId`;
+
+function toCodeView(r: Record<string, unknown>, now = Date.now()) {
+    const expired = r.expiresAt && new Date(r.expiresAt as string).getTime() <= now;
+    const terms = r.discountType
+        ? {
+              discountType: r.discountType as string,
+              percentOff: r.percentBp === null ? null : Number(r.percentBp) / 100,
+              amountOff: r.amountOffCents === null ? null : Number(r.amountOffCents) / 100,
+              minSubtotal: r.minSubtotalCents === null ? null : Number(r.minSubtotalCents) / 100,
+          }
+        : null;
+    return {
+        id: r.id as number,
+        code: r.code as string,
+        userId: r.userId as number | null,
+        email: (r.email as string | null) ?? null,
+        issuedAt: r.issuedAt as Date,
+        expiresAt: r.expiresAt as Date | null,
+        uses: Number(r.uses),
+        lastOrderId: (r.lastOrderId as number | null) ?? null,
+        status: (r.lastOrderId ? "used" : expired ? "expired" : "available") as "used" | "expired" | "available",
+        terms, // personal codes: the terms they were issued with (W1)
+    };
+}
+export type CodeView = ReturnType<typeof toCodeView>;
+
+export async function listCodes(id: number, q: { search?: string; status?: string; pageNumber?: number; itemsPerPage?: number }) {
+    const p = await mustFind(id);
+    const pageNumber = q.pageNumber ?? 1;
+    const itemsPerPage = q.itemsPerPage ?? 20;
+    const { where, repl } = codesFilter(id, q);
 
     const [{ n }] = await sequelize.query<{ n: string }>(
         `SELECT COUNT(*) AS n FROM DiscountCodes dc LEFT JOIN Users u ON u.id = dc.userId WHERE ${where}`,
         { replacements: repl, type: QueryTypes.SELECT },
     );
     const rows = await sequelize.query<Record<string, unknown>>(
-        `SELECT dc.id, dc.code, dc.userId, u.email, dc.createdAt AS issuedAt, dc.expirationDate AS expiresAt,
-                dc.discountType, dc.percentBp, dc.amountOffCents, dc.minSubtotalCents,
-                (SELECT COUNT(*) FROM DiscountRedemptions r WHERE r.discountCodeId = dc.id AND r.status IN (:active)) AS uses,
-                (SELECT MAX(r.orderId) FROM DiscountRedemptions r WHERE r.discountCodeId = dc.id AND r.status = 'consumed') AS lastOrderId
+        `SELECT ${CODE_COLUMNS_SQL}
            FROM DiscountCodes dc LEFT JOIN Users u ON u.id = dc.userId
           WHERE ${where}
           ORDER BY dc.createdAt DESC, dc.id DESC
@@ -515,31 +554,45 @@ export async function listCodes(id: number, q: { search?: string; status?: strin
     );
     const now = Date.now();
     return {
-        data: rows.map((r) => {
-            const expired = r.expiresAt && new Date(r.expiresAt as string).getTime() <= now;
-            const terms = r.discountType
-                ? {
-                      discountType: r.discountType,
-                      percentOff: r.percentBp === null ? null : Number(r.percentBp) / 100,
-                      amountOff: r.amountOffCents === null ? null : Number(r.amountOffCents) / 100,
-                      minSubtotal: r.minSubtotalCents === null ? null : Number(r.minSubtotalCents) / 100,
-                  }
-                : null;
-            return {
-                id: r.id,
-                code: r.code,
-                userId: r.userId,
-                email: r.email ?? null,
-                issuedAt: r.issuedAt,
-                expiresAt: r.expiresAt,
-                uses: Number(r.uses),
-                lastOrderId: r.lastOrderId ?? null,
-                status: r.lastOrderId ? "used" : expired ? "expired" : "available",
-                terms, // personal codes: the terms they were issued with (W1)
-            };
-        }),
+        data: rows.map((r) => toCodeView(r, now)),
         meta: { totalItems: Number(n), pageNumber, itemsPerPage, totalPages: Math.ceil(Number(n) / itemsPerPage), codeKind: p.codeKind },
     };
+}
+
+// Every code matching the filters (the Excel export, EXCEL-TEMPLATES-PLAN.md Phase 6), newest first.
+// Throws a 400 above `max`.
+export async function allCodes(id: number, q: CodeFilters, max: number) {
+    const p = await mustFind(id);
+    const { where, repl } = codesFilter(id, q);
+    const [{ n }] = await sequelize.query<{ n: string }>(
+        `SELECT COUNT(*) AS n FROM DiscountCodes dc LEFT JOIN Users u ON u.id = dc.userId WHERE ${where}`,
+        { replacements: repl, type: QueryTypes.SELECT },
+    );
+    if (Number(n) > max) {
+        throw new BadRequestError(`Too many codes to export (${n}). Narrow the search or the status to ${max.toLocaleString("en-US")} or fewer.`, { code: "EXPORT_TOO_LARGE", total: Number(n) });
+    }
+    const rows = await sequelize.query<Record<string, unknown>>(
+        `SELECT ${CODE_COLUMNS_SQL}
+           FROM DiscountCodes dc LEFT JOIN Users u ON u.id = dc.userId
+          WHERE ${where}
+          ORDER BY dc.createdAt DESC, dc.id DESC`,
+        { replacements: repl, type: QueryTypes.SELECT },
+    );
+    const now = Date.now();
+    return { promotion: p, codes: rows.map((r) => toCodeView(r, now)) };
+}
+
+// The customers (of `userIds`) who hold a code of this promotion they can still use: not expired and not
+// used in a paid order. They are skipped when codes are issued (also by the Excel import).
+export async function codeHolders(promotionId: number, userIds: number[]): Promise<Set<number>> {
+    if (userIds.length === 0) return new Set();
+    const existing = await DiscountCode.findAll({
+        where: { promotionId, userId: userIds, [Op.or]: [{ expirationDate: null }, { expirationDate: { [Op.gt]: new Date() } }] },
+    });
+    const consumed = new Set(
+        (await DiscountRedemption.findAll({ where: { promotionId, userId: userIds, status: "consumed" }, attributes: ["discountCodeId"] })).map((r) => r.discountCodeId),
+    );
+    return new Set(existing.filter((c) => !consumed.has(c.id)).map((c) => c.userId as number));
 }
 
 // Personal codes for selected customers (they see them in My Discounts). Customers who already
@@ -551,13 +604,7 @@ export async function issueCodes(id: number, userIds: number[]) {
     const unique = [...new Set(userIds)];
     const users = await User.findAll({ where: { id: unique }, attributes: ["id", "email", "role"] });
     const byId = new Map(users.map((u) => [u.id, u]));
-    const existing = await DiscountCode.findAll({
-        where: { promotionId: id, userId: unique, [Op.or]: [{ expirationDate: null }, { expirationDate: { [Op.gt]: new Date() } }] },
-    });
-    const consumed = new Set(
-        (await DiscountRedemption.findAll({ where: { promotionId: id, userId: unique, status: "consumed" }, attributes: ["discountCodeId"] })).map((r) => r.discountCodeId),
-    );
-    const holding = new Set(existing.filter((c) => !consumed.has(c.id)).map((c) => c.userId));
+    const holding = await codeHolders(id, unique);
 
     const issued: { userId: number; email: string; code: string; expiresAt: Date | null }[] = [];
     const skipped: { userId: number; reason: string }[] = [];

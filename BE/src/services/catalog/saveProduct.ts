@@ -34,8 +34,10 @@ interface VariantRow {
     valueIds: number[];
 }
 
-export async function createProduct(doc: ProductDocument): Promise<number> {
-    return sequelize.transaction(async (t) => {
+// `outer`: run inside that transaction instead of an own one (the Excel import creates a whole file in one
+// transaction: all products or none, EXCEL-TEMPLATES-PLAN.md Phase 7).
+export async function createProduct(doc: ProductDocument, outer?: Transaction): Promise<number> {
+    const run = async (t: Transaction) => {
         await checkCategory(doc.productCategoryId!, doc.isActive === true, t);
         checkPrice(doc.supplyPrice!, doc.margin!, "The price");
         const product = await Product.create(
@@ -57,7 +59,8 @@ export async function createProduct(doc: ProductDocument): Promise<number> {
         await syncCatalog(product, doc.options ?? [], variants, [], [], t);
         await finish(product, doc, t);
         return product.id;
-    });
+    };
+    return outer ? run(outer) : sequelize.transaction(run);
 }
 
 export async function updateProduct(productId: number, doc: ProductDocument): Promise<void> {

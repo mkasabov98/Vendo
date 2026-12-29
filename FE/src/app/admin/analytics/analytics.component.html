@@ -2,6 +2,12 @@
     <!-- Top bar -->
     <div class="top-bar">
         <h1 class="page-title">Analytics</h1>
+        <app-export-button
+            [request]="exportRequest"
+            [disabled]="loadingTimeseries || loadingBreakdown"
+            fallbackName="analytics.xlsx"
+            tooltip="Download the numbers of every chart for this period as Excel (.xlsx), with the full lists"
+        />
     </div>
 
     <div class="filter-bar">

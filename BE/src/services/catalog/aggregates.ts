@@ -1,5 +1,6 @@
-import { QueryTypes, Transaction } from "sequelize";
+import { Op, QueryTypes, Transaction } from "sequelize";
 import sequelize from "../../config/database";
+import { Product } from "../../models/product.model";
 
 // Products.finalPrice / maxPrice / stock / hasOptions are aggregates of the product's variants and
 // options. The listing, price sort, admin filters, dashboard and promotions read them, so they must
@@ -35,4 +36,23 @@ export async function recomputeProductAggregates(productIds: number[], transacti
           WHERE p.id IN (:ids)`,
         { replacements: { ids }, type: QueryTypes.UPDATE, transaction },
     );
+}
+
+// "Active only with stock": an active product whose total stock (after recomputeProductAggregates) is 0
+// becomes inactive, as when it sells out. Returns the products it deactivated. A variant with stock 0
+// stays active ("Sold out"); products that get stock again are not reactivated (the admin decides).
+// Used by checkout (takeStock) and the stock import (EXCEL-TEMPLATES-PLAN.md Phase 5).
+export async function deactivateSoldOut(productIds: number[], transaction?: Transaction): Promise<{ id: number; name: string }[]> {
+    const ids = [...new Set(productIds)];
+    if (ids.length === 0) return [];
+    const soldOut = await Product.findAll({
+        where: { id: { [Op.in]: ids }, isActive: true, stock: 0 },
+        attributes: ["id", "name"],
+        order: [["id", "ASC"]],
+        transaction,
+    });
+    if (soldOut.length > 0) {
+        await Product.update({ isActive: false }, { where: { id: { [Op.in]: soldOut.map((p) => p.id) } }, transaction });
+    }
+    return soldOut.map((p) => ({ id: p.id, name: p.name }));
 }

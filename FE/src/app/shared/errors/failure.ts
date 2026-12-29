@@ -11,6 +11,12 @@ const QUIET = new HttpContextToken<boolean>(() => false);
 export const quietly = () => new HttpContext().set(QUIET, true);
 export const isQuiet = (context: HttpContext) => context.get(QUIET);
 
+// For reads that may take long on the server (Excel exports): wait up to 2 minutes instead of 30 s.
+export const LONG_READ_TIMEOUT_MS = 120_000;
+const LONG_READ = new HttpContextToken<boolean>(() => false);
+export const longRead = (context = new HttpContext()) => context.set(LONG_READ, true);
+export const isLongRead = (context: HttpContext) => context.get(LONG_READ);
+
 // The first 8 characters are enough to find the request in the logs and in Sentry (requestId:6f1c2a3b*).
 export const referenceOf = (requestId: string | undefined) => requestId?.slice(0, 8);
 

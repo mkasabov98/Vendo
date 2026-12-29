@@ -3,15 +3,24 @@ import { AuthRequest } from "../../middlewares/authenticate.middleware";
 import { Product } from "../../models/product.model";
 import { ProductCategory } from "../../models/category.model";
 import { CartProduct } from "../../models/cartProduct.model";
-import { Op, col, fn, literal } from "sequelize";
+import { col, fn, literal } from "sequelize";
 import sequelize from "../../config/database";
 import { ProductVariant } from "../../models/productVariant.model";
 import { ProductDocument } from "../../validation/product.schemas";
-import { NotFoundError } from "../../errors/AppError";
+import { BadRequestError, NotFoundError } from "../../errors/AppError";
 import { createProduct as saveNewProduct, mapSaveError, updateProduct as saveProduct } from "../../services/catalog/saveProduct";
 import { loadProductOptions } from "../../services/catalog/productView";
 import { recomputeProductAggregates } from "../../services/catalog/aggregates";
-import { lookup } from "../../lib/lookup";
+import { buildAdminProductsQuery, SOLD_OUT_VARIANTS } from "../../services/admin/productsQuery";
+import { matchingProductIds, writeCatalogWorkbook } from "../../services/admin/productsExport";
+import { datedFilename, sendWorkbook, streamWorkbook } from "../../lib/excel/write";
+import { buildStockWorkbook, countStockRows, loadStockRows, MAX_STOCK_ROWS } from "../../services/catalog/stockSheet";
+import { importStockFile } from "../../services/catalog/stockImport";
+import { importProductsFile } from "../../services/catalog/productImport";
+import { buildProductsTemplate } from "../../services/catalog/productTemplate";
+import { loadCategoryTemplates } from "../../services/catalog/templates";
+import { idsOf } from "../../validation/query.schemas";
+import { logger } from "../../lib/logger";
 
 const withCategory = [{ model: ProductCategory, as: "ProductCategory", attributes: ["id", "categoryName", "isActive"] }];
 
@@ -55,79 +64,13 @@ export const getAdminProduct = async (req: AuthRequest, res: Response, next: Nex
     }
 };
 
-// Active, not archived variants with stock 0 of the listed product
-const SOLD_OUT_VARIANTS = "SELECT COUNT(*) FROM ProductVariants sv WHERE sv.productId = `Product`.`id` AND sv.archivedAt IS NULL AND sv.isActive = 1 AND sv.stock = 0";
-
-const LOW_STOCK_VARIANTS = "SELECT 1 FROM ProductVariants lv WHERE lv.productId = `Product`.`id` AND lv.archivedAt IS NULL AND lv.isActive = 1 AND lv.stock > 0 AND lv.stock < 10";
-
 // GET "/app/admin/products"
 export const getAdminProducts = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
         const pageNumber = parseInt(req.query.pageNumber as string, 10) || 0;
         const itemsPerPage = parseInt(req.query.itemsPerPage as string, 10) || 20;
         const offset = pageNumber * itemsPerPage;
-        const searchString = req.query.searchString ? (req.query.searchString as string).trim() : null;
-        const sortDir = (req.query.sortDir as string) === "asc" ? "ASC" : "DESC";
-        const status = (req.query.status as string) || "all";
-        const stockFilter = (req.query.stockFilter as string) || "all";
-
-        const rawCategories = req.query.categories;
-        let categories: number[] = [];
-        if (rawCategories) {
-            if (typeof rawCategories === "string") {
-                categories = rawCategories.split(",").map(Number).filter(Boolean);
-            } else if (Array.isArray(rawCategories)) {
-                categories = (rawCategories as string[]).map(Number).filter(Boolean);
-            }
-        }
-
-        const sortByMap: Record<string, string> = {
-            id: "id",
-            name: "name",
-            finalPrice: "finalPrice",
-            supplyPrice: "supplyPrice",
-            margin: "margin",
-            stock: "stock",
-            reviews: "reviewsCount",
-            rating: "starReview",
-            createdAt: "createdAt",
-            updatedAt: "updatedAt",
-        };
-        const sortColumn = lookup(sortByMap, req.query.sortBy) ?? "createdAt";
-
-        const whereClause: any = {};
-
-        if (searchString) {
-            whereClause[Op.or] = [{ name: { [Op.like]: `%${searchString}%` } }, { description: { [Op.like]: `%${searchString}%` } }];
-        }
-
-        if (categories.length > 0) {
-            whereClause.productCategoryId = { [Op.in]: categories };
-        }
-
-        if (status === "active") {
-            whereClause.isActive = true;
-        } else if (status === "inactive") {
-            whereClause.isActive = false;
-        }
-
-        if (stockFilter === "outofstock") {
-            whereClause.stock = 0;
-        } else if (stockFilter === "lowstock") {
-            whereClause.stock = { [Op.gt]: 0, [Op.lt]: 10 };
-        } else if (stockFilter === "instock") {
-            whereClause.stock = { [Op.gte]: 10 };
-        } else if (stockFilter === "lowvariants") {
-            // Products with an active variant with 0 < stock < 10 (the dashboard's low-stock list, all of it)
-            if (status !== "inactive") whereClause.isActive = true;
-            whereClause[Op.and] = [literal(`EXISTS (${LOW_STOCK_VARIANTS})`)];
-        } else if (stockFilter === "soldoutvariants") {
-            // Products with options where some active variant is sold out (PART2 Phase 4). Active ones unless the
-            // status filter asks for inactive ones: a product sold out completely is inactive ("Out of stock").
-            if (status !== "inactive") whereClause.isActive = true;
-            whereClause.hasOptions = true;
-            whereClause[Op.and] = [literal(`EXISTS (${SOLD_OUT_VARIANTS.replace("COUNT(*)", "1")})`)];
-        }
+        const { where: whereClause, order } = buildAdminProductsQuery(req.query);
 
         const { count, rows } = await Product.findAndCountAll({
             where: whereClause,
@@ -152,7 +95,7 @@ export const getAdminProducts = async (req: AuthRequest, res: Response, next: Ne
                 "updatedAt",
                 "productCategoryId",
             ],
-            order: [[sortColumn, sortDir]],
+            order,
             limit: itemsPerPage,
             offset,
         });
@@ -229,6 +172,105 @@ export const bulkUpdateProducts = async (req: AuthRequest, res: Response, next: 
             }
         });
         res.status(200).json({ updated: targetIds.length, skipped });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// GET "/app/admin/products/export" — the products of the list as an Excel file, one row per variant
+// (EXCEL-TEMPLATES-PLAN.md, Phase 4). Same filters and sort as GET "/app/admin/products", every matching product.
+export const exportAdminProducts = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const { where, order } = buildAdminProductsQuery(req.query);
+        const ids = await matchingProductIds(where, order);
+        const categoryIds = String(req.query.categories ?? "")
+            .split(",")
+            .map(Number)
+            .filter(Boolean);
+        const categoryNames = categoryIds.length
+            ? (await ProductCategory.findAll({ where: { id: categoryIds }, attributes: ["categoryName"], order: [["categoryName", "ASC"]] })).map((c) => c.categoryName)
+            : [];
+        let rows = 0;
+        await streamWorkbook(res, datedFilename("products"), async (workbook) => {
+            rows = (await writeCatalogWorkbook(workbook, ids, { query: req.query, categoryNames })).variants;
+        });
+        logger.info({ event: "excel.export", kind: "products", rows }, "Products exported");
+    } catch (error) {
+        next(error);
+    }
+};
+
+// GET "/app/admin/products/stock/export" — the stock sheet: one row per variant, "New stock" to fill in
+// (EXCEL-TEMPLATES-PLAN.md, Phase 5). The products of the list's filters, or only `ids` (the selection).
+export const exportStockSheet = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const { where, order } = buildAdminProductsQuery(req.query);
+        const selected = idsOf(req.query.ids);
+        const productIds = await matchingProductIds(selected.length ? { id: selected } : where, order);
+        const total = await countStockRows(productIds);
+        if (total > MAX_STOCK_ROWS) {
+            throw new BadRequestError(`Too many variants for one stock sheet (${total}). Narrow the filters to ${MAX_STOCK_ROWS.toLocaleString("en-US")} variants or fewer.`, {
+                code: "EXPORT_TOO_LARGE",
+                total,
+            });
+        }
+        const workbook = await buildStockWorkbook(await loadStockRows(productIds));
+        await sendWorkbook(res, datedFilename("stock"), workbook);
+        logger.info({ event: "excel.export", kind: "stock", rows: total }, "Stock sheet exported");
+    } catch (error) {
+        next(error);
+    }
+};
+
+// POST "/app/admin/products/stock/import?dryRun=true|false&force=true|false" — multipart, field "file".
+// 200: a check (dryRun) or a successful import; 422: the import found problems and changed nothing.
+export const importStockSheet = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const query = res.locals.query as { dryRun?: string; force?: string };
+        const dryRun = query.dryRun === "true";
+        const result = await importStockFile(req.file!.buffer, { dryRun, force: query.force === "true", userId: req.user?.id ?? null });
+        logger.info(
+            { event: "excel.import", kind: "stock", dryRun: String(dryRun), rows: result.summary.rows, problems: result.problems.filter((p) => p.severity !== "warning").length },
+            dryRun ? "Stock sheet checked" : result.ok ? "Stock sheet imported" : "Stock sheet refused",
+        );
+        res.status(!dryRun && !result.ok ? 422 : 200).json(result);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// GET "/app/admin/products/import/template?categoryId=" — the products template (EXCEL-TEMPLATES-PLAN.md Phase 7).
+// With a category, its option templates are suggested in the Option / Value columns.
+export const productsTemplate = async (_req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const { categoryId } = res.locals.query as { categoryId?: number };
+        const categories = await ProductCategory.findAll({ attributes: ["id", "categoryName", "isActive"] });
+        const category = categoryId !== undefined ? categories.find((c) => c.id === categoryId) : undefined;
+        if (categoryId !== undefined && !category) throw new NotFoundError("Category not found");
+        const workbook = buildProductsTemplate({
+            categories: categories.map((c) => ({ name: c.categoryName, isActive: !!c.isActive })),
+            category: category ? { name: category.categoryName } : null,
+            templates: category ? await loadCategoryTemplates(category.id) : [],
+        });
+        const slug = category ? `_${category.categoryName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}` : "";
+        await sendWorkbook(res, `products-template${slug}.xlsx`, workbook);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// POST "/app/admin/products/import?dryRun=&skipExisting=&createInactive=" — multipart, field "file".
+// 200: a check or a successful import; 422: problems, nothing created.
+export const importProducts = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const query = res.locals.query as { dryRun?: string; skipExisting?: string; createInactive?: string };
+        const dryRun = query.dryRun === "true";
+        const result = await importProductsFile(req.file!.buffer, { dryRun, skipExisting: query.skipExisting === "true", createInactive: query.createInactive !== "false" });
+        logger.info(
+            { event: "excel.import", kind: "products", dryRun: String(dryRun), rows: result.summary.rows, problems: result.problems.filter((p) => p.severity !== "warning").length, count: result.summary.created.length },
+            dryRun ? "Products file checked" : result.ok ? "Products created from a file" : "Products file refused",
+        );
+        res.status(!dryRun && !result.ok ? 422 : 200).json(result);
     } catch (error) {
         next(error);
     }

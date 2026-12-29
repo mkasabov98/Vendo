@@ -19,6 +19,7 @@ import { ProductVariant } from "./productVariant.model";
 import { ProductVariantValue } from "./productVariantValue.model";
 import { CategoryOptionTemplate } from "./categoryOptionTemplate.model";
 import { CategoryOptionTemplateValue } from "./categoryOptionTemplateValue.model";
+import { StockSheetImport } from "./stockSheetImport.model";
 
 void Product;
 void User;
@@ -40,6 +41,7 @@ void ProductVariant;
 void ProductVariantValue;
 void CategoryOptionTemplate;
 void CategoryOptionTemplateValue;
+void StockSheetImport;
 
 CartProduct.belongsTo(Cart, { foreignKey: "cartId", onUpdate: "CASCADE" });
 Cart.hasMany(CartProduct, { foreignKey: "cartId", onDelete: "CASCADE" });

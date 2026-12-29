@@ -53,6 +53,13 @@ import { Product } from "./models/product.model";
 import { ProductOption } from "./models/productOption.model";
 import { ProductVariant } from "./models/productVariant.model";
 import { User } from "./models/user.model";
+import { Promotion } from "./models/promotion.model";
+import { CategoryOptionTemplate } from "./models/categoryOptionTemplate.model";
+import sequelize from "./config/database";
+import ExcelJS from "exceljs";
+import { readSheet, readWorkbook } from "./lib/excel/read";
+import { LINE_COLUMNS, ORDER_COLUMNS } from "./services/admin/ordersExport";
+import { CUSTOMER_COLUMNS } from "./services/admin/customersExport";
 
 let server: http.Server;
 let base: string;
@@ -309,7 +316,7 @@ describe("bad input is a 400, and never an alert", () => {
 
     it.each(["constructor", "__proto__", "toString"])("sortBy=%s is the default sort, not JavaScript in the SQL", async (sortBy) => {
         expect((await get(`/app/admin/products?sortBy=${sortBy}`, bearer(admin))).status).toBe(200);
-        expect(vi.mocked(Product.findAndCountAll).mock.calls[0][0]?.order).toEqual([["createdAt", "DESC"]]);
+        expect(vi.mocked(Product.findAndCountAll).mock.calls[0][0]?.order).toEqual([["createdAt", "DESC"], ["id", "DESC"]]); // id: tie-breaker (Phase 4)
     });
 
     it("stockFilter=soldoutvariants: active products with options and a sold-out variant (not with status=inactive)", async () => {
@@ -561,5 +568,414 @@ describe("category option templates: bad input is a 400", () => {
         expect((await put("/app/admin/categories/abc/option-templates", { options: [] })).status).toBe(400);
         expect((await get("/app/admin/categories/2/option-templates")).status).toBe(401);
         expect((await put("/app/admin/categories/2/option-templates", { options: [] }, {})).status).toBe(401);
+    });
+});
+
+describe("orders export (EXCEL-TEMPLATES-PLAN.md Phase 1)", () => {
+    const order = {
+        id: 42,
+        createdAt: new Date("2026-12-01T09:30:00Z"),
+        email: "bob@example.com",
+        status: 1,
+        items: "3",
+        totalAmount: "45.00",
+        discountAmount: "5.00",
+        discountCode: "WELCOME10",
+        shippingCountry: "Germany",
+        shippingCity: "Berlin",
+        shippingAddress: "Main St 1",
+    };
+    const lines = [
+        { orderId: 42, createdAt: order.createdAt, status: 1, productName: "Tee", variantLabel: "Red / M", sku: "TEE-R-M", quantity: 2, priceAtPurchase: "12.50", supplyPriceAtPurchase: "5.00" },
+        { orderId: 42, createdAt: order.createdAt, status: 1, productName: "Mug", variantLabel: null, sku: null, quantity: 1, priceAtPurchase: "25.00", supplyPriceAtPurchase: "10.10" },
+    ];
+    // Answers by the SQL it is asked: the count, the ids, the orders, the lines
+    const stubQueries = (total: number) =>
+        vi.spyOn(sequelize, "query").mockImplementation((async (sql: string) => {
+            if (sql.includes("COUNT(DISTINCT o.id)")) return [{ total }];
+            if (sql.startsWith("SELECT o.id FROM")) return [{ id: 42 }];
+            if (sql.includes("FROM OrderProducts op\n")) return lines;
+            if (sql.includes("dc.code AS discountCode")) return [order];
+            return [];
+        }) as never);
+
+    it("is admin only", async () => {
+        expect((await get("/app/admin/orders/export")).status).toBe(401);
+        expect((await get("/app/admin/orders/export", bearer(customer))).status).toBe(403);
+    });
+
+    it("sends an .xlsx with the orders and their lines, using the list's filters", async () => {
+        const query = stubQueries(1);
+        const res = await get("/app/admin/orders/export?status=1&dateFrom=2026-12-01&dateTo=2026-12-31&search=bob&sortBy=totalAmount&sortDir=asc", bearer(admin));
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-type")).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        expect(res.headers.get("content-disposition")).toBe('attachment; filename="orders_2026-12-01_2026-12-31.xlsx"');
+        expect(res.headers.get("access-control-expose-headers")).toContain("Content-Disposition"); // so the FE can read the filename
+
+        const ids = query.mock.calls.find(([sql]) => String(sql).startsWith("SELECT o.id FROM"))!;
+        expect(ids[0]).toContain("ORDER BY o.totalAmount ASC, o.id ASC");
+        expect((ids[1] as { replacements: object }).replacements).toEqual({ status: 1, dateFrom: "2026-12-01", dateTo: "2026-12-31", search: "%bob%" });
+
+        const wb = await readWorkbook(Buffer.from(await res.arrayBuffer()));
+        expect(wb.worksheets.map((w) => w.name)).toEqual(["Orders", "Order lines"]);
+        const orders = readSheet(wb, "Orders", ORDER_COLUMNS as never, { maxRows: 10 });
+        expect(orders.rows.map((r) => r.values)).toEqual([
+            {
+                id: 42,
+                createdAt: order.createdAt,
+                email: "bob@example.com",
+                status: "Paid",
+                items: 3,
+                subtotal: 50,
+                discountAmount: 5,
+                discountCode: "WELCOME10",
+                totalAmount: 45,
+                shippingCountry: "Germany",
+                shippingCity: "Berlin",
+                shippingAddress: "Main St 1",
+            },
+        ]);
+        const sheetLines = readSheet(wb, "Order lines", LINE_COLUMNS as never, { maxRows: 10 });
+        expect(sheetLines.rows.map((r) => r.values)).toEqual([
+            { orderId: 42, createdAt: order.createdAt, status: "Paid", productName: "Tee", variantLabel: "Red / M", sku: "TEE-R-M", quantity: 2, priceAtPurchase: 12.5, lineTotal: 25, supplyPriceAtPurchase: 5, lineProfit: 15 },
+            { orderId: 42, createdAt: order.createdAt, status: "Paid", productName: "Mug", quantity: 1, priceAtPurchase: 25, lineTotal: 25, supplyPriceAtPurchase: 10.1, lineProfit: 14.9 },
+        ]);
+        expect(await line("excel.export")).toMatchObject({ kind: "orders", rows: 1, userId: admin.id });
+    });
+
+    it("refuses more than 50 000 orders with a 400 (JSON, no file)", async () => {
+        stubQueries(50_001);
+        const res = await get("/app/admin/orders/export", bearer(admin));
+        expect(res.status).toBe(400);
+        expect(res.headers.get("content-disposition")).toBeNull();
+        expect(await res.json()).toMatchObject({ code: "EXPORT_TOO_LARGE", total: 50_001, message: expect.stringMatching(/Narrow the filters/) });
+    });
+
+    it("a bad date is a 400", async () => {
+        stubQueries(0);
+        expect((await get("/app/admin/orders/export?dateFrom=yesterday", bearer(admin))).status).toBe(400);
+    });
+
+    it("the list still works and uses the same filter", async () => {
+        const query = stubQueries(0);
+        const res = await get("/app/admin/orders?status=2&sortBy=status", bearer(admin));
+        expect(res.status).toBe(200);
+        expect(String(query.mock.calls[0][0])).toContain("ORDER BY o.status DESC, o.id DESC");
+    });
+});
+
+describe("analytics export (EXCEL-TEMPLATES-PLAN.md Phase 2)", () => {
+    // Answers by the SQL it is asked (one row each), and records every query
+    const stubAnalytics = () =>
+        vi.spyOn(sequelize, "query").mockImplementation((async (sql: string) => {
+            if (sql.includes("AS orderCount") && sql.includes("GROUP BY period")) return [{ period: "2025-11", revenue: "100.50", orderCount: 2 }];
+            if (sql.includes("AS profit") && sql.includes("GROUP BY period")) return [{ period: "2025-11", profit: "40.25" }];
+            if (sql.includes("AS newUsers")) return [{ period: "2025-11", newUsers: 3 }];
+            if (sql.includes("GROUP BY status")) return [{ status: 3, count: 2 }];
+            if (sql.includes("GROUP BY op.productId")) return [{ productId: 1, name: "Tee", category: "Clothing", unitsSold: "2", revenue: "100.50", profit: "40.25" }];
+            if (sql.includes("AS marginPct")) return [{ category: "Clothing", marginPct: "40.0", profit: "40.25", revenue: "100.50" }];
+            if (sql.includes("GROUP BY shippingCountry")) return [{ country: "Germany", revenue: "100.50", orderCount: 2 }];
+            return [];
+        }) as never);
+    const sqlOf = (query: ReturnType<typeof stubAnalytics>, marker: string) => String(query.mock.calls.find(([sql]) => String(sql).includes(marker))?.[0]);
+
+    it("is admin only", async () => {
+        expect((await get("/app/admin/analytics/export?startDate=2025-01-01&endDate=2025-12-31")).status).toBe(401);
+        expect((await get("/app/admin/analytics/export?startDate=2025-01-01&endDate=2025-12-31", bearer(customer))).status).toBe(403);
+    });
+
+    it("sends the seven sheets with the full lists", async () => {
+        const query = stubAnalytics();
+        const res = await get("/app/admin/analytics/export?startDate=2025-01-01&endDate=2025-12-31&groupBy=month", bearer(admin));
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-disposition")).toBe('attachment; filename="analytics_2025-01-01_2025-12-31_month.xlsx"');
+        expect(sqlOf(query, "GROUP BY op.productId")).not.toContain("LIMIT");
+        expect(sqlOf(query, "GROUP BY shippingCountry")).not.toContain("LIMIT");
+
+        const wb = await readWorkbook(Buffer.from(await res.arrayBuffer()));
+        expect(wb.worksheets.map((w) => w.name)).toEqual(["Summary", "Over time", "Orders by status", "Categories", "Products", "Countries", "Discount codes"]);
+        expect((wb.getWorksheet("Over time")!.getRow(2).values as unknown[]).slice(1)).toEqual(["2025-11", 100.5, 40.25, 40, 2, 50.25, 0, 3]);
+        expect(await line("excel.export")).toMatchObject({ kind: "analytics", userId: admin.id });
+    });
+
+    it("the charts keep their top 10 / 20", async () => {
+        const query = stubAnalytics();
+        const res = await get("/app/admin/analytics/breakdown?startDate=2025-01-01&endDate=2025-12-31", bearer(admin));
+        expect(res.status).toBe(200);
+        expect(sqlOf(query, "GROUP BY op.productId")).toContain("LIMIT :products");
+        expect((query.mock.calls.find(([sql]) => String(sql).includes("GROUP BY op.productId"))![1] as { replacements: object }).replacements).toMatchObject({ products: 10, countries: 20, categories: 10 });
+        expect((await res.json()).topProducts).toEqual([{ productId: 1, name: "Tee", category: "Clothing", unitsSold: 2, revenue: 100.5, profit: 40.25 }]);
+    });
+
+    it.each([
+        "/app/admin/analytics/export?startDate=2025-01-01",
+        "/app/admin/analytics/export?startDate=2025-12-31&endDate=2025-01-01",
+        "/app/admin/analytics/export?startDate=2025-01-01&endDate=2025-12-31&groupBy=year",
+        "/app/admin/analytics/timeseries?startDate=2025-02-30&endDate=2025-12-31",
+        "/app/admin/analytics/breakdown?startDate=yesterday&endDate=2025-12-31",
+    ])("bad query is a 400 without a query to the database: %s", async (path) => {
+        const query = stubAnalytics();
+        const res = await get(path, bearer(admin));
+        expect(res.status).toBe(400);
+        expect((await res.json()).message).toMatch(/^Invalid request: (startDate|endDate|groupBy)/);
+        expect(query).not.toHaveBeenCalled();
+    });
+});
+
+describe("customers export (EXCEL-TEMPLATES-PLAN.md Phase 3)", () => {
+    const customerRow = {
+        id: 13,
+        email: "bob@example.com",
+        createdAt: new Date("2025-03-01T08:00:00Z"),
+        orderCount: 3,
+        paidOrderCount: "2",
+        totalSpent: "150.25",
+        lastOrderDate: new Date("2025-11-20T12:00:00Z"),
+        codesHeld: 1,
+        password: "$2b$10$hash-must-not-leak", // even if a query returned it, the file has only the listed columns
+    };
+    const stubQueries = (total: number) =>
+        vi.spyOn(sequelize, "query").mockImplementation((async (sql: string) => {
+            if (sql.startsWith("SELECT COUNT(*) AS total FROM Users")) return [{ total }];
+            if (sql.includes("AS codesHeld")) return [customerRow];
+            if (sql.startsWith("SELECT u.id, COUNT")) return [{ id: 13 }, { id: 99 }]; // 99: deleted meanwhile
+            return [];
+        }) as never);
+
+    it("is admin only", async () => {
+        expect((await get("/app/admin/users/customers/export")).status).toBe(401);
+        expect((await get("/app/admin/users/customers/export", bearer(customer))).status).toBe(403);
+    });
+
+    it("sends one row per customer with the listed columns only, using the list's search and sort", async () => {
+        const query = stubQueries(2);
+        const res = await get("/app/admin/users/customers/export?search=bob&sortBy=spent&sortDir=asc", bearer(admin));
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename="customers_\d{4}-\d{2}-\d{2}\.xlsx"$/);
+        expect(res.headers.get("cache-control")).toBe("no-store");
+
+        const ids = query.mock.calls.find(([sql]) => String(sql).startsWith("SELECT u.id, COUNT"))!;
+        expect(String(ids[0])).toContain("ORDER BY totalSpent ASC, u.id ASC");
+        expect((ids[1] as { replacements: object }).replacements).toEqual({ userRole: 0, search: "%bob%" });
+
+        const wb = await readWorkbook(Buffer.from(await res.arrayBuffer()));
+        const ws = wb.getWorksheet("Customers")!;
+        const cells: string[] = [];
+        ws.eachRow((row) => row.eachCell((cell) => void cells.push(String(cell.value))));
+        expect(cells.some((text) => text.includes("hash-must-not-leak"))).toBe(false); // the file is zipped: check the cells, not the bytes
+        expect(ws.columnCount).toBe(9);
+        expect((ws.getRow(1).values as unknown[]).slice(1)).toEqual(["Customer ID", "Email", "Joined (UTC)", "Orders", "Paid orders", "Total spent", "Average order", "Last order (UTC)", "Codes held"]);
+        expect(readSheet(wb, "Customers", CUSTOMER_COLUMNS as never, { maxRows: 10 }).rows.map((r) => r.values)).toEqual([
+            {
+                id: 13,
+                email: "bob@example.com",
+                createdAt: customerRow.createdAt,
+                orderCount: 3,
+                paidOrderCount: 2,
+                totalSpent: 150.25,
+                averageOrder: 75.13,
+                lastOrderDate: customerRow.lastOrderDate,
+                codesHeld: 1,
+            },
+        ]);
+        const logged = await line("excel.export");
+        expect(logged).toMatchObject({ kind: "customers", rows: 2, userId: admin.id });
+        expect(JSON.stringify(logged)).not.toContain("bob");
+    });
+
+    it("refuses more than 50 000 customers with a 400", async () => {
+        stubQueries(50_001);
+        const res = await get("/app/admin/users/customers/export", bearer(admin));
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ code: "EXPORT_TOO_LARGE", total: 50_001 });
+    });
+
+    it("the list counts only paid orders as spent (D10)", async () => {
+        const query = stubQueries(0);
+        expect((await get("/app/admin/users/customers?sortBy=spent", bearer(admin))).status).toBe(200);
+        const sql = String(query.mock.calls[0][0]);
+        expect(sql).toContain("SUM(CASE WHEN o.status IN (1, 2, 3) THEN o.totalAmount END)");
+        expect(sql).toContain("ORDER BY totalSpent DESC, u.id DESC");
+    });
+});
+
+describe("products export (EXCEL-TEMPLATES-PLAN.md Phase 4)", () => {
+    it("is admin only, and not mistaken for a product id", async () => {
+        expect((await get("/app/admin/products/export")).status).toBe(401);
+        expect((await get("/app/admin/products/export", bearer(customer))).status).toBe(403);
+        expect((await get("/app/admin/products/export", bearer(admin))).status).toBe(200); // "/:productId" would say 400 (not a number)
+    });
+
+    it("uses the list's filters and sort, and sends Products + Summary", async () => {
+        const findAll = vi.mocked(Product.findAll);
+        const res = await get("/app/admin/products/export?searchString=mug&status=inactive&sortBy=name&sortDir=asc", bearer(admin));
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename="products_\d{4}-\d{2}-\d{2}\.xlsx"$/);
+        const idsQuery = findAll.mock.calls[0][0] as { where: Record<string | symbol, unknown>; order: unknown };
+        expect(idsQuery.order).toEqual([["name", "ASC"], ["id", "ASC"]]);
+        expect(idsQuery.where.isActive).toBe(false);
+
+        const wb = await readWorkbook(Buffer.from(await res.arrayBuffer()));
+        expect(wb.worksheets.map((w) => w.name)).toEqual(["Products", "Summary"]);
+        expect(wb.getWorksheet("Products")!.getCell("A1").value).toBe("Product ID");
+        expect(await line("excel.export")).toMatchObject({ kind: "products", rows: 0, userId: admin.id });
+    });
+});
+
+describe("stock sheet (EXCEL-TEMPLATES-PLAN.md Phase 5)", () => {
+    const upload = async (query: string, file: Blob | null, headers: Record<string, string> = bearer(admin)) => {
+        const form = new FormData();
+        if (file) form.append("file", file, "stock.xlsx");
+        return fetch(`${base}/app/admin/products/stock/import${query}`, { method: "POST", body: form, headers });
+    };
+    const xlsx = async (rows: (string | number)[][]) => {
+        const wb = new ExcelJS.Workbook();
+        const ws = wb.addWorksheet("Stock");
+        rows.forEach((r) => ws.addRow(r));
+        return new Blob([(await wb.xlsx.writeBuffer()) as ArrayBuffer]);
+    };
+
+    it("both routes are admin only", async () => {
+        expect((await get("/app/admin/products/stock/export")).status).toBe(401);
+        expect((await get("/app/admin/products/stock/export", bearer(customer))).status).toBe(403);
+        expect((await upload("", await xlsx([["New stock"]]), {})).status).toBe(401);
+        expect((await upload("", await xlsx([["New stock"]]), bearer(customer))).status).toBe(403);
+    });
+
+    it("export: the selected products, as a locked .xlsx", async () => {
+        const findAll = vi.mocked(Product.findAll);
+        const res = await get("/app/admin/products/stock/export?ids=4,2", bearer(admin));
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename="stock_\d{4}-\d{2}-\d{2}\.xlsx"$/);
+        expect((findAll.mock.calls[0][0] as { where: object }).where).toEqual({ id: [4, 2] });
+        const wb = await readWorkbook(Buffer.from(await res.arrayBuffer()));
+        expect(wb.worksheets.map((w) => w.name)).toEqual(["Stock", "Instructions", "Meta"]);
+    });
+
+    it("export: too many ids is a 400", async () => {
+        expect((await get(`/app/admin/products/stock/export?ids=${Array.from({ length: 1001 }, (_, i) => i + 1).join(",")}`, bearer(admin))).status).toBe(400);
+    });
+
+    it("import: no file, a wrong file, a bad query are 400s", async () => {
+        expect((await upload("?dryRun=true", null)).status).toBe(400);
+        const notXlsx = await upload("?dryRun=true", new Blob(["%PDF-1.7"]));
+        expect(notXlsx.status).toBe(400);
+        expect((await notXlsx.json()).message).toMatch(/not a valid \.xlsx/);
+        expect((await upload("?dryRun=maybe", await xlsx([["New stock"]]))).status).toBe(400);
+    });
+
+    it("import: a check is 200 with the problems; an import with problems is 422 and writes nothing", async () => {
+        const query = vi.spyOn(sequelize, "query").mockResolvedValue([] as never); // no variant exists
+        const file = await xlsx([["Variant ID", "New stock"], [999, 5]]);
+        const check = await upload("?dryRun=true", file);
+        expect(check.status).toBe(200);
+        expect(await check.json()).toMatchObject({ dryRun: true, ok: false, problems: [{ row: 2, column: "Variant ID", message: "No variant with this ID" }] });
+
+        const run = await upload("?dryRun=false", file);
+        expect(run.status).toBe(422);
+        expect(await run.json()).toMatchObject({ dryRun: false, ok: false });
+        expect(query.mock.calls.some(([sql]) => String(sql).startsWith("UPDATE"))).toBe(false);
+        expect(await line("excel.import")).toMatchObject({ kind: "stock", rows: 1, problems: 1, userId: admin.id });
+    });
+});
+
+describe("promotion codes in Excel (EXCEL-TEMPLATES-PLAN.md Phase 6)", () => {
+    const personal = { id: 7, name: "Spring Sale", codeKind: "personal", archivedAt: null };
+    const upload = (file: Blob, query = "?dryRun=true", headers: Record<string, string> = bearer(admin)) => {
+        const form = new FormData();
+        form.append("file", file, "emails.xlsx");
+        return fetch(`${base}/app/admin/promotions/7/codes/import${query}`, { method: "POST", body: form, headers });
+    };
+    const emails = async (...list: string[]) => {
+        const wb = new ExcelJS.Workbook();
+        const ws = wb.addWorksheet("Customers");
+        ws.addRow(["Email"]);
+        list.forEach((e) => ws.addRow([e]));
+        return new Blob([(await wb.xlsx.writeBuffer()) as ArrayBuffer]);
+    };
+
+    it("the three routes are admin only", async () => {
+        expect((await get("/app/admin/promotions/7/codes/export")).status).toBe(401);
+        expect((await get("/app/admin/promotions/7/codes/template", bearer(customer))).status).toBe(403);
+        expect((await upload(await emails("a@b.co"), "?dryRun=true", bearer(customer))).status).toBe(403);
+    });
+
+    it("export: the codes as .xlsx; an unknown promotion is a 404; a bad issuedSince a 400", async () => {
+        vi.spyOn(Promotion, "findByPk").mockResolvedValue(personal as never);
+        vi.spyOn(sequelize, "query").mockImplementation((async (sql: string) => (sql.includes("COUNT(*) AS n") ? [{ n: 1 }] : [{ id: 1, code: "SPRING-7F3K2A", userId: 13, email: "bob@example.com", issuedAt: new Date(), expiresAt: null, discountType: "percent", percentBp: 1000, amountOffCents: null, minSubtotalCents: null, uses: 0, lastOrderId: null }])) as never);
+        const res = await get("/app/admin/promotions/7/codes/export?status=available", bearer(admin));
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-disposition")).toBe('attachment; filename="promo_spring-sale_codes.xlsx"');
+        const wb = await readWorkbook(Buffer.from(await res.arrayBuffer()));
+        expect((wb.getWorksheet("Codes")!.getRow(2).values as unknown[]).slice(1, 3)).toEqual(["SPRING-7F3K2A", "bob@example.com"]);
+        expect(await line("excel.export")).toMatchObject({ kind: "promotion_codes", rows: 1 });
+
+        expect((await get("/app/admin/promotions/7/codes/export?issuedSince=yesterday", bearer(admin))).status).toBe(400);
+        vi.mocked(Promotion.findByPk).mockResolvedValue(null);
+        expect((await get("/app/admin/promotions/7/codes/export", bearer(admin))).status).toBe(404);
+    });
+
+    it("template: only for promotions with personal codes", async () => {
+        vi.spyOn(Promotion, "findByPk").mockResolvedValue(personal as never);
+        const res = await get("/app/admin/promotions/7/codes/template", bearer(admin));
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-disposition")).toBe('attachment; filename="promo_spring-sale_customers-template.xlsx"');
+        vi.mocked(Promotion.findByPk).mockResolvedValue({ ...personal, codeKind: "shared" } as never);
+        expect((await get("/app/admin/promotions/7/codes/template", bearer(admin))).status).toBe(409);
+    });
+
+    it("import: a check is 200 with the skipped rows as warnings; problems on import are 422", async () => {
+        vi.spyOn(Promotion, "findByPk").mockResolvedValue(personal as never);
+        vi.spyOn(User, "findAll").mockResolvedValue([] as never);
+        const check = await upload(await emails("nobody@shop.com"));
+        expect(check.status).toBe(200);
+        expect(await check.json()).toMatchObject({ ok: true, summary: { toIssue: 0, noAccount: 1 }, problems: [{ row: 2, severity: "warning" }] });
+
+        const refused = await upload(await emails("not-an-email"), "?dryRun=false");
+        expect(refused.status).toBe(422);
+        expect(await refused.json()).toMatchObject({ ok: false, problems: [{ row: 2, message: '"not-an-email" is not an e-mail address' }] });
+    });
+});
+
+describe("products from Excel (EXCEL-TEMPLATES-PLAN.md Phase 7)", () => {
+    const upload = (file: Blob, query = "?dryRun=true", headers: Record<string, string> = bearer(admin)) => {
+        const form = new FormData();
+        form.append("file", file, "products.xlsx");
+        return fetch(`${base}/app/admin/products/import${query}`, { method: "POST", body: form, headers });
+    };
+
+    it("both routes are admin only", async () => {
+        expect((await get("/app/admin/products/import/template")).status).toBe(401);
+        expect((await get("/app/admin/products/import/template", bearer(customer))).status).toBe(403);
+        expect((await upload(new Blob(["x"]), "?dryRun=true", bearer(customer))).status).toBe(403);
+    });
+
+    it("template: with or without a category; an unknown category is a 404, a bad id a 400", async () => {
+        vi.mocked(ProductCategory.findAll).mockResolvedValue([{ id: 2, categoryName: "Home & Kitchen", isActive: true }] as never);
+        vi.spyOn(CategoryOptionTemplate, "findAll").mockResolvedValue([{ name: "Size", displayType: "buttons", position: 0, values: [{ value: "S", swatchHex: null, position: 0 }] }] as never);
+        const plain = await get("/app/admin/products/import/template", bearer(admin));
+        expect(plain.status).toBe(200);
+        expect(plain.headers.get("content-disposition")).toBe('attachment; filename="products-template.xlsx"');
+        const forCategory = await get("/app/admin/products/import/template?categoryId=2", bearer(admin));
+        expect(forCategory.headers.get("content-disposition")).toBe('attachment; filename="products-template_home-kitchen.xlsx"');
+        const wb = await readWorkbook(Buffer.from(await forCategory.arrayBuffer()));
+        expect(wb.worksheets.map((w) => w.name)).toEqual(["Products", "Example", "Instructions", "Lists", "Meta"]);
+        expect((await get("/app/admin/products/import/template?categoryId=99", bearer(admin))).status).toBe(404);
+        expect((await get("/app/admin/products/import/template?categoryId=abc", bearer(admin))).status).toBe(400);
+    });
+
+    it("import: a check is 200; an import with problems is 422 and creates nothing", async () => {
+        vi.mocked(ProductCategory.findAll).mockResolvedValue([] as never);
+        const wb = new ExcelJS.Workbook();
+        const ws = wb.addWorksheet("Products");
+        ws.addRow(["Product key", "Name", "Description", "Category", "Supply price", "Margin %", "Image URL", "Stock"]);
+        ws.addRow(["MUG", "Mug", "A mug", "Nowhere", 2, 100, "https://img.example.com/m.jpg", 5]);
+        const file = new Blob([(await wb.xlsx.writeBuffer()) as ArrayBuffer]);
+        const check = await upload(file);
+        expect(check.status).toBe(200);
+        expect(await check.json()).toMatchObject({ ok: false, problems: [{ row: 2, column: "Category", message: 'Unknown category "Nowhere". Use a category from the list.' }] });
+        const run = await upload(file, "?dryRun=false&createInactive=true");
+        expect(run.status).toBe(422);
+        expect((await upload(file, "?skipExisting=maybe")).status).toBe(400);
     });
 });

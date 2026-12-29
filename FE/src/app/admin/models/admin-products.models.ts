@@ -124,3 +124,53 @@ export interface BulkUpdateResult {
     updated: number;
     skipped: { id: number; reason: "has_options" }[];
 }
+
+// The stock sheet import (EXCEL-TEMPLATES-PLAN.md Phase 5): ImportResult<StockImportSummary>
+export interface StockChangeLine {
+    row: number;
+    sku: string | null;
+    product: string;
+    variant: string | null;
+    mode: "add" | "set";
+    from: number;
+    to: number;
+}
+
+export interface StockImportSummary {
+    rows: number;
+    changes: number;
+    added: number; // by Add / remove
+    set: number; // by Set stock to
+    unchanged: number;
+    blank: number;
+    productsAffected: number;
+    overwritten: number;
+    deactivated: { id: number; name: string }[];
+    inactiveWithStock: { id: number; name: string }[];
+    zeroedInCarts: { variants: number; carts: number };
+    lines: StockChangeLine[]; // every change (at most 1000)
+    linesTruncated: boolean;
+}
+
+// Products from the Excel template (EXCEL-TEMPLATES-PLAN.md Phase 7): ImportResult<ProductsImportSummary>
+export interface ProductImportLine {
+    rows: string; // "2–5"
+    key: string;
+    name: string;
+    category: string;
+    variants: number;
+    stock: number;
+    price: string; // "15.00" or "15.00–18.00"
+    active: boolean;
+}
+
+export interface ProductsImportSummary {
+    rows: number;
+    products: number; // check: to create; import: created
+    variants: number;
+    totalStock: number;
+    inactive: number;
+    skippedExisting: number;
+    created: { id: number; name: string }[];
+    lines: ProductImportLine[];
+}

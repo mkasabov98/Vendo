@@ -49,7 +49,7 @@ app.use(cors({
         callback(new CorsRejectedError(origin));
     },
     credentials: true,
-    exposedHeaders: ["X-Request-Id"],
+    exposedHeaders: ["X-Request-Id", "Content-Disposition"], // Content-Disposition: the filename of Excel downloads
 }));
 app.use(express.json());
 

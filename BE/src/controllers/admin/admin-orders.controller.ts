@@ -5,9 +5,12 @@ import sequelize from "../../config/database";
 import { OrderStatuses, allowedTransitions } from "../../enums/order-enums.enum";
 import { transitionOrder } from "../../services/orders.service";
 import { OrderStatusHistory } from "../../models/orderStatusHistory.model";
-import { lookup } from "../../lib/lookup";
+import { buildOrdersFilter } from "../../services/admin/ordersQuery";
 import { BadRequestError } from "../../errors/AppError";
 import { fitsInSql } from "../../validation/query.schemas";
+import { countOrders, matchingOrderIds, MAX_EXPORT_ORDERS, ordersFilename, writeOrdersWorkbook } from "../../services/admin/ordersExport";
+import { streamWorkbook } from "../../lib/excel/write";
+import { logger } from "../../lib/logger";
 
 // GET /app/admin/orders
 export const getAdminOrders = async (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -15,49 +18,8 @@ export const getAdminOrders = async (req: AuthRequest, res: Response, next: Next
         const pageNumber = Math.max(0, parseInt(req.query.pageNumber as string, 10) || 0);
         const itemsPerPage = Math.min(100, Math.max(1, parseInt(req.query.itemsPerPage as string, 10) || 20));
         const offset = pageNumber * itemsPerPage;
-        const status = req.query.status as string | undefined;
-        const dateFrom = req.query.dateFrom as string | undefined;
-        const dateTo = req.query.dateTo as string | undefined;
-        const rawSearch = req.query.search ? (req.query.search as string).trim() : null;
-
-        const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-        if (dateFrom && !ISO_DATE.test(dateFrom)) throw { status: 400, message: "Invalid dateFrom format (expected YYYY-MM-DD)" };
-        if (dateTo && !ISO_DATE.test(dateTo)) throw { status: 400, message: "Invalid dateTo format (expected YYYY-MM-DD)" };
         if (!fitsInSql(offset)) throw new BadRequestError("Invalid request: pageNumber - is out of range");
-
-        const sortByMap: Record<string, string> = {
-            createdAt: "o.createdAt",
-            totalAmount: "o.totalAmount",
-            status: "o.status",
-        };
-        const sortColumn = lookup(sortByMap, req.query.sortBy) ?? "o.createdAt";
-        const sortDir = (req.query.sortDir as string) === "asc" ? "ASC" : "DESC";
-
-        const conditions: string[] = ["1=1"];
-        const filterReplacements: Record<string, any> = {};
-
-        if (status !== undefined && status !== "all") {
-            const statusNum = parseInt(status, 10);
-            if (!isNaN(statusNum)) {
-                conditions.push("o.status = :status");
-                filterReplacements.status = statusNum;
-            }
-        }
-
-        if (dateFrom) {
-            conditions.push("DATE(o.createdAt) >= DATE(:dateFrom)");
-            filterReplacements.dateFrom = dateFrom;
-        }
-        if (dateTo) {
-            conditions.push("DATE(o.createdAt) <= DATE(:dateTo)");
-            filterReplacements.dateTo = dateTo;
-        }
-        if (rawSearch) {
-            conditions.push("(CAST(o.id AS CHAR) LIKE :search OR u.email LIKE :search)");
-            filterReplacements.search = `%${rawSearch}%`;
-        }
-
-        const whereClause = conditions.join(" AND ");
+        const { where: whereClause, replacements: filterReplacements, orderBy } = buildOrdersFilter(req.query);
 
         const [rows, countRows] = await Promise.all([
             sequelize.query(
@@ -69,7 +31,7 @@ export const getAdminOrders = async (req: AuthRequest, res: Response, next: Next
                  LEFT JOIN OrderProducts op ON op.orderId = o.id
                  WHERE ${whereClause}
                  GROUP BY o.id, u.email, o.status, o.totalAmount, o.shippingCountry, o.createdAt
-                 ORDER BY ${sortColumn} ${sortDir}
+                 ORDER BY ${orderBy}
                  LIMIT :limit OFFSET :offset`,
                 { replacements: { ...filterReplacements, limit: itemsPerPage, offset }, type: QueryTypes.SELECT },
             ) as Promise<any[]>,
@@ -187,6 +149,23 @@ export const updateAdminOrderStatus = async (req: AuthRequest, res: Response, ne
         // outbox and status history: all in transitionOrder (services/orders.service.ts).
         const order = await transitionOrder(orderId, newStatus, { type: "admin", id: req.user.id }, { reason: "changed_by_admin" });
         res.json({ id: order.id, status: order.status, allowedTransitions: allowedTransitions(order.status, "admin") });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// GET /app/admin/orders/export — the orders of the list as an Excel file (EXCEL-TEMPLATES-PLAN.md, Phase 1).
+// Same filters and sort as GET /app/admin/orders, but every matching order, not one page.
+export const exportAdminOrders = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const filter = buildOrdersFilter(req.query);
+        const total = await countOrders(filter);
+        if (total > MAX_EXPORT_ORDERS) {
+            throw new BadRequestError(`Too many orders to export (${total}). Narrow the filters to ${MAX_EXPORT_ORDERS.toLocaleString("en-US")} or fewer.`, { code: "EXPORT_TOO_LARGE", total });
+        }
+        const ids = await matchingOrderIds(filter);
+        await streamWorkbook(res, ordersFilename(req.query), (workbook) => writeOrdersWorkbook(workbook, ids));
+        logger.info({ event: "excel.export", kind: "orders", rows: ids.length }, "Orders exported");
     } catch (error) {
         next(error);
     }

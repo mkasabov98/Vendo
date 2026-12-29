@@ -6,6 +6,15 @@
         } @else {
             <h1 class="page-title">Admins</h1>
         }
+        @if (section === "customers") {
+            <app-export-button
+                [request]="exportCustomersRequest"
+                [confirmMessage]="exportCustomersConfirm"
+                confirmHeader="Download customer data?"
+                fallbackName="customers.xlsx"
+                tooltip="Download every customer matching the search as Excel (.xlsx). Contains email addresses."
+            />
+        }
         @if (section === "admins") {
             <div class="header-actions">
                 <p-button label="Create Admin" icon="pi pi-plus" size="small" (onClick)="openCreateAdmin()" />
@@ -73,7 +82,7 @@
                         <th>Email</th>
                         <th style="width: 130px">Joined</th>
                         <th style="width: 90px">Orders</th>
-                        <th style="width: 130px">Total Spent</th>
+                        <th style="width: 130px" pTooltip="Paid, shipped and delivered orders. Pending and cancelled orders are not counted." tooltipPosition="top">Total Spent</th>
                         <th style="width: 130px">Last Order</th>
                     </tr>
                 </ng-template>

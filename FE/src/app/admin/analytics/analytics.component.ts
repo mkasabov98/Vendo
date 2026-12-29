@@ -8,6 +8,8 @@ import { SkeletonModule } from "primeng/skeleton";
 import { AnalyticsService } from "../services/analytics.service";
 import { AnalyticsBreakdown, AnalyticsTimeseriesResponse } from "../models/analytics.models";
 import { ToastService } from "../../shared/services/toast.service";
+import { localIsoDate } from "../../shared/utils/local-date";
+import { ExportButtonComponent } from "../shared/export-button/export-button.component";
 
 type GroupBy = "day" | "week" | "month" | "quarter";
 type Preset = "week" | "month" | "qtd" | "ytd" | "custom";
@@ -44,7 +46,7 @@ const PALETTE = [
 @Component({
     selector: "app-analytics",
     standalone: true,
-    imports: [FormsModule, SelectModule, ChartModule, DatePickerModule, SkeletonModule],
+    imports: [FormsModule, SelectModule, ChartModule, DatePickerModule, SkeletonModule, ExportButtonComponent],
     templateUrl: "./analytics.component.html",
     styleUrl: "./analytics.component.scss",
 })
@@ -254,8 +256,14 @@ export class AnalyticsComponent implements OnInit {
             });
     }
 
+    // The range and grouping the charts show (they reload as soon as either changes). Arrow function:
+    // the export button calls it on click.
+    readonly exportRequest = () =>
+        this.analyticsService.exportAnalytics({ startDate: this.fmtDate(this.startDate), endDate: this.fmtDate(this.endDate), groupBy: this.selectedGroupBy });
+
+    // The local calendar date (not toISOString(), which shifts it to UTC: a day early east of UTC)
     private fmtDate(d: Date): string {
-        return d.toISOString().split("T")[0];
+        return localIsoDate(d);
     }
 
     // ── Chart building ─────────────────────────────────────────────

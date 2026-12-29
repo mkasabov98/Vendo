@@ -19,7 +19,26 @@
                 </span>
                 <p-button label="Set Inactive" icon="pi pi-ban" severity="danger" [outlined]="true" size="small" (onClick)="openBulkDeleteConfirm()" />
             }
-            <p-button label="New Product" icon="pi pi-plus" size="small" (onClick)="openCreate()" />
+            <p-button
+                label="Stock"
+                icon="pi pi-box"
+                iconPos="left"
+                severity="secondary"
+                [outlined]="true"
+                size="small"
+                [loading]="stockDownloading"
+                (onClick)="openStockMenu(stockMenu, $event)"
+                pTooltip="Update the stock of many variants at once with an Excel sheet"
+                tooltipPosition="bottom"
+                data-test="stock-menu"
+            />
+            <p-menu #stockMenu [model]="stockMenuItems" [popup]="true" appendTo="body" />
+            <app-export-button
+                [request]="exportRequest"
+                fallbackName="products.xlsx"
+                tooltip="Download every product matching the filters as Excel (.xlsx), one row per variant"
+            />
+            <p-splitbutton label="New Product" icon="pi pi-plus" size="small" [model]="newProductItems" appendTo="body" (onClick)="openCreate()" data-test="new-product" />
         </div>
     </div>
 
@@ -390,4 +409,56 @@
             </ng-template>
         </p-table>
     </div>
+    <!-- Stock sheet import (EXCEL-TEMPLATES-PLAN.md Phase 5) -->
+    <app-import-dialog
+        [(visible)]="showStockImport"
+        title="Upload stock sheet"
+        intro="Upload the stock sheet with Add / remove (e.g. +20 for a delivery) or Set stock to (a count) filled in. Checking lists every change and changes nothing; Import saves all rows together."
+        [upload]="uploadStockSheet"
+        [describe]="describeStockImport"
+        [details]="stockImportDetails"
+        [optionsKey]="overwriteChangedStock"
+        (imported)="onStockImported($event)"
+    >
+        <div class="stock-import-option">
+            <p-checkbox [(ngModel)]="overwriteChangedStock" [binary]="true" inputId="overwrite-changed-stock" data-test="stock-overwrite" />
+            <label for="overwrite-changed-stock">Overwrite even if the stock changed since the export (Set stock to only)</label>
+        </div>
+    </app-import-dialog>
+    <!-- Products from Excel (EXCEL-TEMPLATES-PLAN.md Phase 7) -->
+    <app-import-dialog
+        [(visible)]="showProductsImport"
+        title="Import products from Excel"
+        intro="Fill in the template with one row per variant (rows with the same Product key are one product). Checking shows the products it will create and any problems, and creates nothing; Import creates them all together."
+        [templateRequest]="productsTemplateRequest"
+        templateName="products-template.xlsx"
+        [upload]="uploadProducts"
+        [describe]="describeProductsImport"
+        [details]="productsImportDetails"
+        [optionsKey]="productsImportOptionsKey"
+        (imported)="onProductsImported($event)"
+    >
+        <div templateOptions class="template-category">
+            <p-select
+                [options]="categoryOptions"
+                optionLabel="label"
+                optionValue="value"
+                [(ngModel)]="templateCategoryId"
+                [showClear]="true"
+                placeholder="For a category (optional)"
+                appendTo="body"
+                styleClass="template-category-select"
+                data-test="template-category"
+            />
+            <small>With a category, the template suggests its options (e.g. sizes, colours).</small>
+        </div>
+        <div class="stock-import-option">
+            <p-checkbox [(ngModel)]="createInactive" [binary]="true" inputId="create-inactive" data-test="create-inactive" />
+            <label for="create-inactive">Create all products as inactive (review them before customers see them)</label>
+        </div>
+        <div class="stock-import-option">
+            <p-checkbox [(ngModel)]="skipExisting" [binary]="true" inputId="skip-existing" data-test="skip-existing" />
+            <label for="skip-existing">Skip products that already exist (same name in the same category)</label>
+        </div>
+    </app-import-dialog>
 </div>

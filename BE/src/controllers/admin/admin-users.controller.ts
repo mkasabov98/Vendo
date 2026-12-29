@@ -4,8 +4,11 @@ import { User } from "../../models/user.model";
 import { UserRoles } from "../../enums/user-enums.enum";
 import { QueryTypes } from "sequelize";
 import sequelize from "../../config/database";
-import { ConflictError } from "../../errors/AppError";
-import { lookup } from "../../lib/lookup";
+import { BadRequestError, ConflictError } from "../../errors/AppError";
+import { countCustomers, matchingCustomerIds, MAX_EXPORT_CUSTOMERS, writeCustomersWorkbook } from "../../services/admin/customersExport";
+import { datedFilename, streamWorkbook } from "../../lib/excel/write";
+import { logger } from "../../lib/logger";
+import { buildCustomersFilter, CUSTOMER_TOTALS_SQL } from "../../services/admin/customersQuery";
 
 // POST /app/admin/register
 export const registerAdmin = async (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -28,37 +31,17 @@ export const getAdminCustomers = async (req: AuthRequest, res: Response, next: N
         const pageNumber = Math.max(0, parseInt(req.query.pageNumber as string, 10) || 0);
         const itemsPerPage = Math.min(100, Math.max(1, parseInt(req.query.itemsPerPage as string, 10) || 20));
         const offset = pageNumber * itemsPerPage;
-        const search = req.query.search ? (req.query.search as string).trim() : null;
-        const sortDir = (req.query.sortDir as string) === "asc" ? "ASC" : "DESC";
-
-        const sortByMap: Record<string, string> = {
-            joined: "u.createdAt",
-            orders: "orderCount",
-            spent: "totalSpent",
-        };
-        const sortColumn = lookup(sortByMap, req.query.sortBy) ?? "u.createdAt";
-
-        const conditions: string[] = ["u.role = :userRole"];
-        const replacements: Record<string, any> = { userRole: UserRoles.User };
-
-        if (search) {
-            conditions.push("u.email LIKE :search");
-            replacements.search = `%${search}%`;
-        }
-
-        const whereClause = conditions.join(" AND ");
+        const { where: whereClause, replacements, orderBy } = buildCustomersFilter(req.query);
 
         const [rows, countRows] = await Promise.all([
             sequelize.query(
                 `SELECT u.id, u.email, u.createdAt,
-                        COUNT(DISTINCT o.id) AS orderCount,
-                        COALESCE(ROUND(SUM(o.totalAmount), 2), 0) AS totalSpent,
-                        MAX(o.createdAt) AS lastOrderDate
+                        ${CUSTOMER_TOTALS_SQL}
                  FROM Users u
                  LEFT JOIN Orders o ON o.userId = u.id
                  WHERE ${whereClause}
                  GROUP BY u.id, u.email, u.createdAt
-                 ORDER BY ${sortColumn} ${sortDir}
+                 ORDER BY ${orderBy}
                  LIMIT :limit OFFSET :offset`,
                 { replacements: { ...replacements, limit: itemsPerPage, offset }, type: QueryTypes.SELECT },
             ) as Promise<any[]>,
@@ -130,6 +113,24 @@ export const getAdminAdmins = async (req: AuthRequest, res: Response, next: Next
         });
 
         res.json(admins.map((a) => ({ id: a.id, email: a.email, createdAt: a.createdAt })));
+    } catch (error) {
+        next(error);
+    }
+};
+
+// GET /app/admin/users/customers/export — the customers of the list as an Excel file
+// (EXCEL-TEMPLATES-PLAN.md, Phase 3). Same search and sort as the list, every matching customer.
+// Holds personal data (e-mails): the download is logged (who, how many; never the search, which can be an e-mail).
+export const exportAdminCustomers = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const filter = buildCustomersFilter(req.query);
+        const total = await countCustomers(filter);
+        if (total > MAX_EXPORT_CUSTOMERS) {
+            throw new BadRequestError(`Too many customers to export (${total}). Narrow the search to ${MAX_EXPORT_CUSTOMERS.toLocaleString("en-US")} or fewer.`, { code: "EXPORT_TOO_LARGE", total });
+        }
+        const ids = await matchingCustomerIds(filter);
+        await streamWorkbook(res, datedFilename("customers"), (workbook) => writeCustomersWorkbook(workbook, ids));
+        logger.info({ event: "excel.export", kind: "customers", rows: ids.length }, "Customers exported (personal data)");
     } catch (error) {
         next(error);
     }

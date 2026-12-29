@@ -1,0 +1,135 @@
+<p-dialog
+    [visible]="visible"
+    (visibleChange)="$event ? null : close()"
+    [modal]="true"
+    [closable]="step !== 'importing'"
+    [closeOnEscape]="step !== 'importing'"
+    [header]="title"
+    [style]="{ width: '720px', maxWidth: '95vw' }"
+    [draggable]="false"
+>
+    <div class="import-body">
+        @if (intro) {
+            <p class="intro">{{ intro }}</p>
+        }
+
+        <ol class="steps">
+            @if (templateRequest) {
+                <li>
+                    <span class="step-title">Get the template</span>
+                    <ng-content select="[templateOptions]" />
+                    <p-button [label]="templateLabel" icon="pi pi-download" severity="secondary" [outlined]="true" size="small" [loading]="templateLoading" (onClick)="downloadTemplate()" data-test="import-template" />
+                </li>
+            }
+            <li>
+                <span class="step-title">Choose the filled-in file</span>
+                <div class="file-row">
+                    <input #fileInput type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden (change)="onFileSelected($event)" />
+                    <p-button label="Choose file" icon="pi pi-paperclip" severity="secondary" size="small" [disabled]="busy" (onClick)="chooseFile()" data-test="import-choose" />
+                    @if (file) {
+                        <span class="file-name" data-test="import-file"><i class="pi pi-file-excel"></i> {{ file.name }}</span>
+                    } @else {
+                        <span class="file-hint">.xlsx, up to 5 MB</span>
+                    }
+                </div>
+                @if (fileError) {
+                    <small class="field-error" data-test="import-file-error">{{ fileError }}</small>
+                }
+            </li>
+            <li>
+                <span class="step-title">Check, then import</span>
+                <p class="hint">Checking changes nothing. Fix any problems in Excel, then choose the file again.</p>
+                <ng-content />
+            </li>
+        </ol>
+
+        @if (requestError) {
+            <div class="banner banner-error" role="alert" data-test="import-error"><i class="pi pi-times-circle"></i> {{ requestError }}</div>
+        }
+
+        @if (result) {
+            @if (step === "done") {
+                <div class="banner banner-success" data-test="import-done"><i class="pi pi-check-circle"></i> Import complete.</div>
+            } @else if (result.ok) {
+                <div class="banner banner-success" data-test="import-ok"><i class="pi pi-check-circle"></i> No problems found. Nothing has been changed yet: press Import.</div>
+            } @else {
+                <div class="banner banner-error" data-test="import-problems-banner">
+                    <i class="pi pi-exclamation-triangle"></i>
+                    {{ errors.length }}{{ result.problemsTruncated ? "+" : "" }} problem{{ errors.length === 1 ? "" : "s" }} found. Nothing was changed. Fix the file and check it again.
+                </div>
+            }
+
+            @if (summaryLines.length) {
+                <ul class="summary" data-test="import-summary">
+                    @for (line of summaryLines; track $index) {
+                        <li>{{ line }}</li>
+                    }
+                </ul>
+            }
+
+            @if (detailTable; as table) {
+                @if (table.rows.length) {
+                    <div class="problems-head">
+                        <span>{{ table.title }}</span>
+                    </div>
+                    <p-table [value]="table.rows" [paginator]="table.rows.length > 8" [rows]="8" styleClass="p-datatable-sm" data-test="import-details">
+                        <ng-template pTemplate="header">
+                            <tr>
+                                @for (h of table.headers; track $index) {
+                                    <th>{{ h }}</th>
+                                }
+                            </tr>
+                        </ng-template>
+                        <ng-template pTemplate="body" let-cells>
+                            <tr>
+                                @for (c of cells; track $index) {
+                                    <td>{{ c }}</td>
+                                }
+                            </tr>
+                        </ng-template>
+                    </p-table>
+                    @if (table.note) {
+                        <small class="hint">{{ table.note }}</small>
+                    }
+                }
+            }
+
+            @if (result.problems.length) {
+                <div class="problems-head">
+                    <span>{{ errors.length }} error{{ errors.length === 1 ? "" : "s" }}, {{ warnings.length }} warning{{ warnings.length === 1 ? "" : "s" }}@if (result.problemsTruncated) { (first {{ result.problems.length }} shown)}</span>
+                    <p-button label="Download error report" icon="pi pi-download" [text]="true" size="small" (onClick)="downloadProblems()" data-test="import-problems-csv" />
+                </div>
+                <p-table [value]="result.problems" [paginator]="result.problems.length > 8" [rows]="8" styleClass="p-datatable-sm problems-table" data-test="import-problems">
+                    <ng-template pTemplate="header">
+                        <tr>
+                            <th style="width: 90px"></th>
+                            <th>Sheet</th>
+                            <th style="width: 60px">Row</th>
+                            <th>Column</th>
+                            <th>Problem</th>
+                        </tr>
+                    </ng-template>
+                    <ng-template pTemplate="body" let-p>
+                        <tr>
+                            <td><p-tag [value]="p.severity === 'warning' ? 'Warning' : 'Error'" [severity]="p.severity === 'warning' ? 'warn' : 'danger'" /></td>
+                            <td>{{ p.sheet }}</td>
+                            <td>{{ p.row }}</td>
+                            <td>{{ p.column ?? "—" }}</td>
+                            <td>{{ p.message }}</td>
+                        </tr>
+                    </ng-template>
+                </p-table>
+            }
+        }
+    </div>
+
+    <ng-template pTemplate="footer">
+        @if (step === "done") {
+            <p-button label="Close" (onClick)="close()" data-test="import-close" />
+        } @else {
+            <p-button label="Cancel" severity="secondary" [text]="true" [disabled]="step === 'importing'" (onClick)="close()" />
+            <p-button label="Check file" icon="pi pi-search" severity="secondary" [outlined]="true" [loading]="step === 'checking'" [disabled]="!file || busy" (onClick)="check()" data-test="import-check" />
+            <p-button label="Import" icon="pi pi-upload" [loading]="step === 'importing'" [disabled]="!canImport" (onClick)="runImport()" data-test="import-run" />
+        }
+    </ng-template>
+</p-dialog>

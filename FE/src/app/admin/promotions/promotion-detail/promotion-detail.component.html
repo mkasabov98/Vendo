@@ -151,7 +151,26 @@
                                 <input pInputText placeholder="Code or e-mail…" [(ngModel)]="codeSearch" (ngModelChange)="onCodeSearch()" class="code-search" />
                             </p-iconfield>
                             <p-select [options]="codeStatusOptions" optionLabel="label" optionValue="value" [(ngModel)]="codeStatus" (onChange)="codesPage = 1; loadCodes()" />
+                            <app-export-button
+                                [request]="exportCodesRequest"
+                                [confirmMessage]="exportCodesConfirm"
+                                confirmHeader="Download customer data?"
+                                label="Export codes"
+                                fallbackName="codes.xlsx"
+                                tooltip="Download the codes matching the search and status as Excel (.xlsx). Contains e-mail addresses."
+                            />
                             @if (promotion.status !== "archived") {
+                                <p-button
+                                    label="Import from Excel"
+                                    icon="pi pi-file-import"
+                                    severity="secondary"
+                                    [outlined]="true"
+                                    size="small"
+                                    (onClick)="openCodesImport()"
+                                    pTooltip="Issue codes to a list of customer e-mails"
+                                    tooltipPosition="bottom"
+                                    data-test="import-codes"
+                                />
                                 <p-button label="Issue codes" icon="pi pi-user-plus" size="small" (onClick)="openIssue()" data-test="issue-codes" />
                             }
                         </div>
@@ -331,3 +350,29 @@
 </p-dialog>
 
 <app-promotion-form (saved)="onSaved()" />
+
+<!-- Issue codes from an Excel list of e-mails (EXCEL-TEMPLATES-PLAN.md Phase 6) -->
+<app-import-dialog
+    [(visible)]="showCodesImport"
+    title="Issue codes from Excel"
+    intro="Upload a list of customer e-mails (one per row, in an Email column). Checking shows who will get a code and issues nothing. Customers who already have an unused code are skipped."
+    [templateRequest]="codesTemplateRequest"
+    templateName="customers-template.xlsx"
+    templateLabel="Download template"
+    [upload]="uploadCodes"
+    [describe]="describeCodesImport"
+    (imported)="onCodesImported($event)"
+>
+    @if (lastIssuedSince) {
+        <p-button
+            [label]="'Download the ' + lastIssuedCount + ' issued code' + (lastIssuedCount === 1 ? '' : 's')"
+            icon="pi pi-download"
+            severity="secondary"
+            [outlined]="true"
+            size="small"
+            [loading]="downloadingIssued"
+            (onClick)="downloadIssuedCodes()"
+            data-test="download-issued-codes"
+        />
+    }
+</app-import-dialog>

@@ -365,3 +365,32 @@
     .numeric { text-align: right; }
     tr.inactive-row td { color: var(--p-surface-400); }
 }
+
+// Stock sheet import option (EXCEL-TEMPLATES-PLAN.md Phase 5)
+.stock-import-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.875rem;
+    color: var(--p-surface-700);
+
+    label {
+        cursor: pointer;
+    }
+}
+
+// Products import: the category for the template (EXCEL-TEMPLATES-PLAN.md Phase 7)
+.template-category {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    small {
+        color: var(--p-text-muted-color);
+        font-size: 0.8rem;
+    }
+}
+
+::ng-deep .template-category-select {
+    width: 280px;
+}

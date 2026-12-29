@@ -1,11 +1,14 @@
-import { HttpClient } from "@angular/common/http";
+import { HttpClient, HttpResponse } from "@angular/common/http";
 import { Injectable } from "@angular/core";
 import { Observable } from "rxjs";
 import { environment } from "../../../environments/environment";
+import { longRead } from "../../shared/errors/failure";
+import { ImportResult } from "../models/import.models";
 import {
     AdminPromotion,
     AdminPromotionsParams,
     AdminPromotionsResponse,
+    CodesImportSummary,
     IssueCodesResponse,
     MarginImpact,
     PromotionCodesResponse,
@@ -45,6 +48,25 @@ export class AdminPromotionsService {
 
     delete(id: number): Observable<void> {
         return this.http.delete<void>(`${this.base}/${id}`);
+    }
+
+    // ── Excel (EXCEL-TEMPLATES-PLAN.md Phase 6) ─────────────────────────────────────────────────
+    // The codes as the code table filters them, or issuedSince = the codes an import just issued
+    exportCodes(id: number, filters: { search?: string; status?: string; issuedSince?: string }): Observable<HttpResponse<Blob>> {
+        const params: Record<string, string> = {};
+        for (const [k, v] of Object.entries(filters)) if (v && v !== "all") params[k] = v;
+        return this.http.get(`${this.base}/${id}/codes/export`, { params, responseType: "blob", observe: "response", context: longRead() });
+    }
+
+    codesTemplate(id: number): Observable<HttpResponse<Blob>> {
+        return this.http.get(`${this.base}/${id}/codes/template`, { responseType: "blob", observe: "response" });
+    }
+
+    // dryRun: the "Check file" step (issues nothing)
+    importCodes(id: number, file: File, dryRun: boolean): Observable<ImportResult<CodesImportSummary>> {
+        const form = new FormData();
+        form.append("file", file, file.name);
+        return this.http.post<ImportResult<CodesImportSummary>>(`${this.base}/${id}/codes/import`, form, { params: { dryRun: String(dryRun) } });
     }
 
     codes(id: number, params: { search?: string; status?: string; pageNumber?: number; itemsPerPage?: number }): Observable<PromotionCodesResponse> {

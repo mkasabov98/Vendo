@@ -24,9 +24,9 @@ export const authInterceptor: HttpInterceptorFn = (
         router.navigate(['/vendo']);
     };
     const url = req.url;
-    const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-    };
+    // Not for file uploads (FormData): the browser sets "multipart/form-data" with the boundary that
+    // separates the parts; forcing JSON makes the server reject the body (Excel imports).
+    const headers: Record<string, string> = req.body instanceof FormData ? {} : { 'Content-Type': 'application/json' };
 
     // Fully public — no auth needed
     const publicRoutes = [

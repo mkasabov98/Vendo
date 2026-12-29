@@ -29,6 +29,12 @@ import { AdminPromotionsService } from "../../services/admin-promotions.service"
 import { AdminUsersService } from "../../services/admin-users.service";
 import { ToastService } from "../../../shared/services/toast.service";
 import { PromotionFormComponent } from "../promotion-form/promotion-form.component";
+import { ExportButtonComponent } from "../../shared/export-button/export-button.component";
+import { ImportDialogComponent } from "../../shared/import-dialog/import-dialog.component";
+import { ImportResult } from "../../models/import.models";
+import { CodesImportSummary } from "../../models/admin-promotions.models";
+import { codesSummaryLines } from "./codes-import-summary";
+import { blobErrorMessage, saveResponse } from "../../../shared/utils/download";
 import { promotionConditions, promotionValue } from "../promotion-format";
 
 const ORDER_STATUS: Record<number, { label: string; severity: "warn" | "info" | "success" | "secondary" | "danger" }> = {
@@ -68,6 +74,8 @@ const SKIP_REASON: Record<string, string> = {
         AutoCompleteModule,
         TooltipModule,
         PromotionFormComponent,
+        ExportButtonComponent,
+        ImportDialogComponent,
     ],
     templateUrl: "./promotion-detail.component.html",
     styleUrl: "./promotion-detail.component.scss",
@@ -281,8 +289,58 @@ export class PromotionDetailComponent implements OnInit, OnDestroy {
         this.codeSearch$.next();
     }
 
+    // ── Excel (EXCEL-TEMPLATES-PLAN.md Phase 6) ─────────────────────────────────────────────────
+    // The code table's filters of the last load (the search is debounced: the box may hold text not applied yet)
+    private appliedCodeFilters: { search: string; status: string } = { search: "", status: "all" };
+    readonly exportCodesRequest = () => this.promotionsService.exportCodes(this.id, this.appliedCodeFilters);
+    readonly exportCodesConfirm = "This file contains customer email addresses. Store it securely and delete it when you no longer need it.";
+
+    showCodesImport = false;
+    lastIssuedSince: string | null = null; // after an import: "Download issued codes"
+    lastIssuedCount = 0;
+    downloadingIssued = false;
+
+    openCodesImport() {
+        this.lastIssuedSince = null;
+        this.showCodesImport = true;
+    }
+    readonly codesTemplateRequest = () => this.promotionsService.codesTemplate(this.id);
+    readonly uploadCodes = (file: File, dryRun: boolean) => this.promotionsService.importCodes(this.id, file, dryRun);
+    readonly describeCodesImport = (result: ImportResult) => codesSummaryLines(result as ImportResult<CodesImportSummary>);
+
+    onCodesImported(result: ImportResult) {
+        const summary = (result as ImportResult<CodesImportSummary>).summary;
+        this.lastIssuedSince = summary.toIssue ? summary.issuedSince : null;
+        this.lastIssuedCount = summary.toIssue;
+        this.toastService.show(summary.toIssue ? `${summary.toIssue} code${summary.toIssue === 1 ? "" : "s"} issued` : "No new codes: everyone already had one", "success");
+        this.loadCodes();
+        this.promotionsService.get(this.id).pipe(take(1)).subscribe({
+            next: (p) => (this.promotion = p),
+            error: () => this.toastService.show("Codes issued, but the promotion could not be refreshed", "warn"),
+        });
+    }
+
+    downloadIssuedCodes() {
+        if (!this.lastIssuedSince || this.downloadingIssued) return;
+        this.downloadingIssued = true;
+        this.promotionsService
+            .exportCodes(this.id, { issuedSince: this.lastIssuedSince })
+            .pipe(take(1))
+            .subscribe({
+                next: (res) => {
+                    this.downloadingIssued = false;
+                    saveResponse(res, "issued-codes.xlsx");
+                },
+                error: async (err) => {
+                    this.downloadingIssued = false;
+                    this.toastService.show(await blobErrorMessage(err, "The issued codes could not be downloaded."), "error");
+                },
+            });
+    }
+
     loadCodes() {
         this.codesLoading = true;
+        this.appliedCodeFilters = { search: this.codeSearch.trim(), status: this.codeStatus };
         this.promotionsService
             .codes(this.id, { search: this.codeSearch.trim(), status: this.codeStatus, pageNumber: this.codesPage, itemsPerPage: this.codesPerPage })
             .pipe(take(1))

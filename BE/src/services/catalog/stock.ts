@@ -1,7 +1,7 @@
-import { Op, Transaction } from "sequelize";
+import { Transaction } from "sequelize";
 import { Product } from "../../models/product.model";
 import { ProductVariant } from "../../models/productVariant.model";
-import { recomputeProductAggregates } from "./aggregates";
+import { deactivateSoldOut, recomputeProductAggregates } from "./aggregates";
 
 // The only place variant stock changes for orders (payment succeeded / order cancelled).
 //
@@ -76,7 +76,7 @@ export async function takeStock(lines: StockLine[], transaction: Transaction): P
     }
     const productIds = uniqueSorted(wanted.map((l) => l.productId));
     await recomputeProductAggregates(productIds, transaction);
-    await Product.update({ isActive: false }, { where: { id: { [Op.in]: productIds }, stock: 0 }, transaction });
+    await deactivateSoldOut(productIds, transaction);
     return { ok: true };
 }
 

@@ -18,6 +18,8 @@ import { SkeletonModule } from "primeng/skeleton";
 import { AdminOrdersService, AdminOrdersParams } from "../services/admin-orders.service";
 import { AdminOrderDetail, AdminOrderListItem, OrderStatus, ORDER_STATUS_LABEL, ORDER_STATUS_SEVERITY } from "../models/admin-orders.models";
 import { ToastService } from "../../shared/services/toast.service";
+import { localIsoDate } from "../../shared/utils/local-date";
+import { ExportButtonComponent } from "../shared/export-button/export-button.component";
 
 @Component({
     selector: "app-admin-orders",
@@ -38,6 +40,7 @@ import { ToastService } from "../../shared/services/toast.service";
         DrawerModule,
         DatePickerModule,
         SkeletonModule,
+        ExportButtonComponent,
     ],
     templateUrl: "./orders.component.html",
     styleUrl: "./orders.component.scss",
@@ -113,18 +116,26 @@ export class OrdersComponent implements OnInit, OnDestroy {
         this.loadOrders();
     }
 
+    // The filters and sort order on screen, shared by the list and the Excel export
+    private currentFilters(): Omit<AdminOrdersParams, "pageNumber" | "itemsPerPage"> {
+        const filters: Omit<AdminOrdersParams, "pageNumber" | "itemsPerPage"> = { status: this.statusFilter, sortBy: this.sortBy, sortDir: this.sortDir };
+        if (this.searchValue.trim()) filters.search = this.searchValue.trim();
+        if (this.dateRange?.[0]) filters.dateFrom = this.toISODate(this.dateRange[0]);
+        if (this.dateRange?.[1]) filters.dateTo = this.toISODate(this.dateRange[1]);
+        return filters;
+    }
+
+    // The filters of the last load, i.e. what the table shows. Status and dates only apply on "Apply",
+    // so the export must not use the filter bar's current (maybe not applied) values.
+    private appliedFilters: Omit<AdminOrdersParams, "pageNumber" | "itemsPerPage"> | null = null;
+
+    // Arrow function: the export button calls it on click
+    readonly exportRequest = () => this.ordersService.exportOrders(this.appliedFilters ?? this.currentFilters());
+
     loadOrders() {
         this.loading = true;
-        const params: AdminOrdersParams = {
-            pageNumber: this.pageNumber,
-            itemsPerPage: this.itemsPerPage,
-            status: this.statusFilter,
-            sortBy: this.sortBy,
-            sortDir: this.sortDir,
-        };
-        if (this.searchValue.trim()) params.search = this.searchValue.trim();
-        if (this.dateRange?.[0]) params.dateFrom = this.toISODate(this.dateRange[0]);
-        if (this.dateRange?.[1]) params.dateTo = this.toISODate(this.dateRange[1]);
+        this.appliedFilters = this.currentFilters();
+        const params: AdminOrdersParams = { pageNumber: this.pageNumber, itemsPerPage: this.itemsPerPage, ...this.appliedFilters };
 
         this.ordersService
             .getOrders(params)
@@ -280,8 +291,9 @@ export class OrdersComponent implements OnInit, OnDestroy {
         return "upcoming";
     }
 
+    // The local calendar date (not toISOString(), which shifts it to UTC: a day early east of UTC)
     private toISODate(d: Date): string {
-        return d.toISOString().split("T")[0];
+        return localIsoDate(d);
     }
 
     private resetAndLoad() {

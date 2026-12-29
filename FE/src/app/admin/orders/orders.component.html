@@ -2,6 +2,7 @@
     <!-- Top bar -->
     <div class="top-bar">
         <h1 class="page-title">Orders</h1>
+        <app-export-button [request]="exportRequest" fallbackName="orders.xlsx" tooltip="Download every order matching the filters as Excel (.xlsx), with a sheet of order lines" />
     </div>
 
     <div class="filter-bar">

@@ -43,6 +43,11 @@ const FIELDS = {
     subject: "text",
     columns: "text",
     port: "number",
+    // Excel exports / imports (never the filters: a search can hold an e-mail)
+    kind: "text",
+    rows: "number",
+    problems: "number",
+    dryRun: "text",
 } as const;
 
 type FieldName = keyof typeof FIELDS;

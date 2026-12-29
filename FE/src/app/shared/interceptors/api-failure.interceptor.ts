@@ -3,7 +3,7 @@ import { inject } from "@angular/core";
 import { catchError, throwError, timeout, TimeoutError } from "rxjs";
 import { environment } from "../../../environments/environment";
 import { FailureNoticeService } from "../errors/failure-notice.service";
-import { describeFailure, isFailure, isQuiet, referenceOf } from "../errors/failure";
+import { describeFailure, isFailure, isLongRead, isQuiet, LONG_READ_TIMEOUT_MS, referenceOf } from "../errors/failure";
 import { report } from "../monitoring/monitoring";
 
 // A request that hangs would keep its spinner forever. Reads only: a write may still succeed on the
@@ -20,7 +20,8 @@ export const apiFailureInterceptor: HttpInterceptorFn = (req, next) => {
     if (!req.url.startsWith(environment.apiUrl)) return next(req); // other services (countries, cities)
     const notice = inject(FailureNoticeService);
 
-    const response$ = req.method === "GET" ? next(req).pipe(timeout({ each: READ_TIMEOUT_MS })) : next(req);
+    const limit = isLongRead(req.context) ? LONG_READ_TIMEOUT_MS : READ_TIMEOUT_MS; // longRead(): Excel exports
+    const response$ = req.method === "GET" ? next(req).pipe(timeout({ each: limit })) : next(req);
     return response$.pipe(
         catchError((thrown: unknown) => {
             const timedOut = thrown instanceof TimeoutError;

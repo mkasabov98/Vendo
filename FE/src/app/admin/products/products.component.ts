@@ -19,6 +19,17 @@ import { AdminProductsService } from "../services/admin-products.service";
 import { AdminCategoriesService } from "../services/admin-categories.service";
 import { AdminProduct, AdminProductsParams, AdminVariant } from "../models/admin-products.models";
 import { ToastService } from "../../shared/services/toast.service";
+import { ExportButtonComponent } from "../shared/export-button/export-button.component";
+import { ImportDialogComponent } from "../shared/import-dialog/import-dialog.component";
+import { ImportResult } from "../models/import.models";
+import { ProductsImportSummary, StockImportSummary } from "../models/admin-products.models";
+import { stockChangeTable, stockSummaryLines } from "./stock-import-summary";
+import { productsSummaryLines, productsTable } from "./products-import-summary";
+import { SplitButtonModule } from "primeng/splitbutton";
+import { blobErrorMessage, saveResponse } from "../../shared/utils/download";
+import { MenuModule, Menu } from "primeng/menu";
+import { CheckboxModule } from "primeng/checkbox";
+import { MenuItem } from "primeng/api";
 import { getInventorySeverity } from "../../shared/utils/stock.utils";
 
 @Component({
@@ -40,6 +51,11 @@ import { getInventorySeverity } from "../../shared/utils/stock.utils";
         TooltipModule,
         DialogModule,
         ProductFormComponent,
+        ExportButtonComponent,
+        ImportDialogComponent,
+        MenuModule,
+        SplitButtonModule,
+        CheckboxModule,
     ],
     templateUrl: "./products.component.html",
     styleUrl: "./products.component.scss",
@@ -223,20 +239,116 @@ export class AdminProductsComponent implements OnInit, AfterViewInit, OnDestroy 
         this.loadProducts();
     }
 
-    loadProducts() {
-        this.loading = true;
+    // The filters of the last load, i.e. what the table shows (most filters only apply on "Apply")
+    private appliedFilters: Omit<AdminProductsParams, "pageNumber" | "itemsPerPage"> | null = null;
 
-        const params: AdminProductsParams = {
-            pageNumber: this.pageNumber,
-            itemsPerPage: this.itemsPerPage,
+    private currentFilters(): Omit<AdminProductsParams, "pageNumber" | "itemsPerPage"> {
+        const filters: Omit<AdminProductsParams, "pageNumber" | "itemsPerPage"> = {
             sortBy: this.sortBy,
             sortDir: this.sortDir,
             status: this.status as AdminProductsParams["status"],
             stockFilter: this.stockFilter as AdminProductsParams["stockFilter"],
         };
+        if (this.searchString.trim()) filters.searchString = this.searchString.trim();
+        if (this.selectedCategories?.length) filters.categories = this.selectedCategories.join(",");
+        return filters;
+    }
 
-        if (this.searchString.trim()) params.searchString = this.searchString.trim();
-        if (this.selectedCategories?.length) params.categories = this.selectedCategories.join(",");
+    // Arrow function: the export button calls it on click
+    readonly exportRequest = () => this.adminProductsService.exportProducts(this.appliedFilters ?? this.currentFilters());
+
+    // ── Stock sheet (EXCEL-TEMPLATES-PLAN.md Phase 5) ───────────────────────────────────────────
+    stockMenuItems: MenuItem[] = [];
+    stockDownloading = false;
+    showStockImport = false;
+    overwriteChangedStock = false;
+
+    openStockMenu(menu: Menu, event: Event) {
+        const selected = this.selectedProducts.length;
+        this.stockMenuItems = [
+            {
+                label: selected ? `Download stock sheet (${selected} selected)` : "Download stock sheet",
+                icon: "pi pi-download",
+                title: selected ? "The selected products" : "Every product matching the filters",
+                command: () => this.downloadStockSheet(),
+            },
+            { label: "Upload stock sheet", icon: "pi pi-upload", command: () => this.openStockImport() },
+        ];
+        menu.toggle(event);
+    }
+
+    downloadStockSheet() {
+        if (this.stockDownloading) return;
+        this.stockDownloading = true;
+        const ids = this.selectedProducts.map((p) => p.id);
+        this.adminProductsService
+            .downloadStockSheet(this.appliedFilters ?? this.currentFilters(), ids)
+            .pipe(take(1))
+            .subscribe({
+                next: (res) => {
+                    this.stockDownloading = false;
+                    saveResponse(res, "stock.xlsx");
+                },
+                error: async (err) => {
+                    this.stockDownloading = false;
+                    this.toastService.show(await blobErrorMessage(err, "The stock sheet could not be downloaded."), "error");
+                },
+            });
+    }
+
+    openStockImport() {
+        this.overwriteChangedStock = false;
+        this.showStockImport = true;
+    }
+
+    // Arrow functions: called by the import dialog
+    readonly uploadStockSheet = (file: File, dryRun: boolean) => this.adminProductsService.importStockSheet(file, dryRun, this.overwriteChangedStock);
+    readonly describeStockImport = (result: ImportResult) => stockSummaryLines(result as ImportResult<StockImportSummary>);
+    readonly stockImportDetails = (result: ImportResult) => stockChangeTable(result as ImportResult<StockImportSummary>);
+
+    onStockImported(result: ImportResult) {
+        const changes = (result as ImportResult<StockImportSummary>).summary.changes;
+        this.toastService.show(changes ? `Stock updated for ${changes} variant${changes === 1 ? "" : "s"}` : "Nothing to change", "success");
+        this.loadProducts();
+    }
+
+    // ── Products from Excel (EXCEL-TEMPLATES-PLAN.md Phase 7) ────────────────────────────────────
+    readonly newProductItems: MenuItem[] = [{ label: "Import from Excel", icon: "pi pi-file-import", command: () => this.openProductsImport() }];
+    showProductsImport = false;
+    templateCategoryId: number | null = null;
+    createInactive = true; // review before publishing
+    skipExisting = false;
+
+    openProductsImport() {
+        this.createInactive = true;
+        this.skipExisting = false;
+        this.showProductsImport = true;
+    }
+
+    get productsImportOptionsKey(): string {
+        return `${this.createInactive}|${this.skipExisting}`;
+    }
+
+    // Arrow functions: called by the import dialog
+    readonly productsTemplateRequest = () => this.adminProductsService.productsTemplate(this.templateCategoryId);
+    readonly uploadProducts = (file: File, dryRun: boolean) =>
+        this.adminProductsService.importProducts(file, { dryRun, createInactive: this.createInactive, skipExisting: this.skipExisting });
+    readonly describeProductsImport = (result: ImportResult) => productsSummaryLines(result as ImportResult<ProductsImportSummary>);
+    readonly productsImportDetails = (result: ImportResult) => productsTable(result as ImportResult<ProductsImportSummary>);
+
+    onProductsImported(result: ImportResult) {
+        const created = (result as ImportResult<ProductsImportSummary>).summary.created.length;
+        this.toastService.show(created ? `${created} product${created === 1 ? "" : "s"} created` : "No products created", "success");
+        // The new products first
+        this.sortBy = "createdAt";
+        this.sortDir = "desc";
+        this.resetAndLoad();
+    }
+
+    loadProducts() {
+        this.loading = true;
+        this.appliedFilters = this.currentFilters();
+        const params: AdminProductsParams = { pageNumber: this.pageNumber, itemsPerPage: this.itemsPerPage, ...this.appliedFilters };
 
         this.adminProductsService
             .getProducts(params)

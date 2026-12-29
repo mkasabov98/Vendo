@@ -108,6 +108,17 @@ export const listCodesQuery = z.object({
     itemsPerPage: page.pipe(z.number().max(100)).optional(),
 });
 
+// GET /app/admin/promotions/:id/codes/export (EXCEL-TEMPLATES-PLAN.md Phase 6): the code table's filters, or
+// issuedSince = the codes an import just issued ("Download issued codes")
+export const exportCodesQuery = z.object({
+    search: z.string().trim().max(100).optional(),
+    status: z.enum(["all", "available", "used", "expired"]).optional(),
+    issuedSince: z.iso.datetime({ offset: true }).transform((value) => new Date(value)).optional(),
+});
+
+// POST /app/admin/promotions/:id/codes/import
+export const importCodesQuery = z.object({ dryRun: z.enum(["true", "false"]).optional() });
+
 // GET /app/admin/promotions/:id/stats
 export const statsQuery = z.object({
     from: isoDate.optional(),

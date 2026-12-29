@@ -5,7 +5,7 @@ import { MessageService } from "primeng/api";
 import { environment } from "../../../environments/environment";
 import { apiFailureInterceptor, READ_TIMEOUT_MS } from "../interceptors/api-failure.interceptor";
 import { ToastService } from "../services/toast.service";
-import { quietly } from "./failure";
+import { LONG_READ_TIMEOUT_MS, longRead, quietly } from "./failure";
 
 const ID = "6f1c2a3b-1111-4222-8333-944445555666";
 const URL = `${environment.apiUrl}/products`;
@@ -97,6 +97,23 @@ describe("apiFailureInterceptor and the failure toast", () => {
         http.get(URL).subscribe({ error: (err) => (error = err) });
         backend.expectOne(URL);
         tick(READ_TIMEOUT_MS + 1);
+        flushMicrotasks();
+        expect(error?.status).toBe(0);
+    }));
+
+    it("waits longer for long reads (Excel exports)", fakeAsync(() => {
+        let error: HttpErrorResponse | undefined;
+        let done = false;
+        http.get(URL, { context: longRead() }).subscribe({ next: () => (done = true), error: (err) => (error = err) });
+        const request = backend.expectOne(URL);
+        tick(READ_TIMEOUT_MS + 1);
+        expect(error).toBeUndefined();
+        request.flush({});
+        expect(done).toBeTrue();
+
+        http.get(URL, { context: longRead() }).subscribe({ error: (err) => (error = err) });
+        backend.expectOne(URL);
+        tick(LONG_READ_TIMEOUT_MS + 1);
         flushMicrotasks();
         expect(error?.status).toBe(0);
     }));

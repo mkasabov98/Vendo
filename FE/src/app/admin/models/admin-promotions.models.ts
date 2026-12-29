@@ -164,3 +164,15 @@ export const AUDIENCE_LABEL: Record<PromotionAudience, string> = {
     inactive: "Inactive customers",
     top_spenders: "Top spenders",
 };
+
+// Issuing codes from an Excel list of e-mails (EXCEL-TEMPLATES-PLAN.md Phase 6): ImportResult<CodesImportSummary>
+export interface CodesImportSummary {
+    promotion: string;
+    rows: number;
+    toIssue: number; // check: will get a code; import: got one
+    alreadyHave: number;
+    noAccount: number;
+    notCustomer: number;
+    duplicates: number;
+    issuedSince: string | null; // after an import: for "Download issued codes"
+}
