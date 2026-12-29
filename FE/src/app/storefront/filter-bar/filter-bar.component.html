@@ -1,0 +1,89 @@
+<div class="filter-bar-wrap" #bar>
+<div class="filter-bar" role="toolbar" aria-label="Filter and sort the products">
+    @if (hasCategories) {
+        @for (filter of optionFilters(); track filter.name) {
+            <button
+                type="button"
+                class="bar-btn"
+                [class.has-selection]="selectedCount(filter.name) > 0"
+                [class.open]="active === filter.name"
+                [attr.aria-expanded]="active === filter.name"
+                aria-haspopup="dialog"
+                (click)="open(filter.name, $event)"
+            >
+                {{ buttonLabel(filter) }}
+                <i class="pi pi-chevron-down"></i>
+            </button>
+        }
+    }
+    <button
+        type="button"
+        class="bar-btn sort-btn"
+        [class.has-selection]="!!sortBy"
+        [class.open]="active === SORT"
+        [attr.aria-expanded]="active === SORT"
+        aria-haspopup="dialog"
+        (click)="open(SORT, $event)"
+    >
+        <i class="pi pi-sort-alt"></i>
+        {{ sortBy ? sortLabel : "Sort" }}
+        <i class="pi pi-chevron-down"></i>
+    </button>
+</div>
+
+<!-- Desktop: panel under the button -->
+@if (active && !sheetOpen) {
+    <div class="filter-panel" role="dialog" [attr.aria-label]="active === SORT ? 'Sort by' : active" [style.left.px]="panelLeft" [style.right.px]="panelLeft === null ? 0 : null">
+        <ng-container [ngTemplateOutlet]="content" />
+    </div>
+}
+</div>
+
+<!-- Phones: sheet from the bottom -->
+<p-drawer
+    [(visible)]="sheetOpen"
+    position="bottom"
+    styleClass="filter-sheet"
+    [header]="active === SORT ? 'Sort by' : (activeFilter?.name ?? '')"
+    (onHide)="onSheetHidden()"
+>
+    <ng-container [ngTemplateOutlet]="content" />
+</p-drawer>
+
+<ng-template #content>
+    @if (active === SORT) {
+        <div class="sort-list" role="radiogroup" aria-label="Sort by">
+            @for (opt of sortOptions; track opt.label) {
+                <button type="button" class="sort-option" role="radio" [attr.aria-checked]="sortBy === opt.value" [class.selected]="sortBy === opt.value" (click)="setSort(opt.value)">
+                    <span>{{ opt.label }}</span>
+                    @if (sortBy === opt.value) { <i class="pi pi-check"></i> }
+                </button>
+            }
+        </div>
+    } @else if (activeFilter; as filter) {
+        <div class="panel-values" role="group" [attr.aria-label]="filter.name" [class.swatches]="filter.displayType === 'swatch'">
+            @for (v of filter.values; track v.value) {
+                @let selected = isSelected(filter.name, v.value);
+                <button
+                    type="button"
+                    class="value-pill"
+                    [class.selected]="selected"
+                    [disabled]="v.count === 0 && !selected"
+                    [attr.aria-pressed]="selected"
+                    [attr.aria-label]="valueLabel(filter, v)"
+                    (click)="toggleValue(filter.name, v.value)"
+                >
+                    @if (filter.displayType === "swatch") {
+                        <span class="dot" [style.background]="v.swatchHex ?? '#d4d4d8'"></span>
+                    }
+                    <span class="value-text">{{ v.value }}</span>
+                    <span class="count">{{ v.count }}</span>
+                </button>
+            }
+        </div>
+        <div class="panel-foot">
+            <button type="button" class="link-btn" [disabled]="selectedCount(filter.name) === 0" (click)="clearOption(filter.name)">Clear</button>
+            <button type="button" class="done-btn" (click)="closePanel()">Done</button>
+        </div>
+    }
+</ng-template>

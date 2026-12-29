@@ -11,7 +11,8 @@ import { OrderProduct } from "../../models/orderProduct.model";
 import { BadRequestError, ConflictError, NotFoundError } from "../../errors/AppError";
 import type { OptionInput, ProductDocument, VariantInput } from "../../validation/product.schemas";
 import { recomputeProductAggregates } from "./aggregates";
-import { effectivePrice, nameKey, normaliseName, variantOptionKey } from "./pricing";
+import { effectivePrice, nameKey, normaliseName, optionKey, variantOptionKey } from "./pricing";
+import { applyTemplateSpelling, loadCategoryTemplates } from "./templates";
 
 // Creates and updates a product with its options and variants, in ONE transaction
 // (PRODUCT-VARIANTS-PLAN-PART1.md Phase 5). The request is validated by product.schemas.ts first.
@@ -20,6 +21,7 @@ import { effectivePrice, nameKey, normaliseName, variantOptionKey } from "./pric
 //   variant:  archived if it was ever ordered (orders point to it; its SKU is freed), else deleted
 //             (with its cart lines). Re-adding an archived combination brings it back (same id).
 //   value / option: archived if a variant (archived ones included) still uses it, else deleted.
+// Option names / values matching a template of the product's category are stored with the template's spelling.
 // Without them (the pre-variants admin form): only the product fields, and `stock` is the stock of the
 // only variant of a product without options.
 //
@@ -46,6 +48,7 @@ export async function createProduct(doc: ProductDocument): Promise<number> {
                 finalPrice: effectivePrice(doc as { supplyPrice: number; margin: number }, {}).finalPrice, // replaced by the aggregate below
                 ...(doc.imageUrl && { imageUrl: doc.imageUrl }), // "" -> model default placeholder
                 isActive: doc.isActive ?? true,
+                sizeGuide: doc.sizeGuide ?? null,
                 reviewsCount: 0,
             },
             { transaction: t },
@@ -66,7 +69,7 @@ export async function updateProduct(productId: number, doc: ProductDocument): Pr
         if (doc.productCategoryId !== undefined || doc.isActive === true) {
             await checkCategory(doc.productCategoryId ?? product.productCategoryId, doc.isActive === true, t);
         }
-        for (const field of ["name", "description", "productCategoryId", "supplyPrice", "margin", "imageUrl", "isActive"] as const) {
+        for (const field of ["name", "description", "productCategoryId", "supplyPrice", "margin", "imageUrl", "isActive", "sizeGuide"] as const) {
             if (doc[field] !== undefined) product.set(field, doc[field] as never);
         }
         checkPrice(product.supplyPrice, product.margin, "The price");
@@ -131,7 +134,12 @@ async function updateWithoutCatalog(product: Product, doc: ProductDocument, exis
     }
 }
 
-async function syncCatalog(product: Product, options: OptionInput[], variants: VariantInput[], oldOptions: ProductOption[], oldVariants: VariantRow[], t: Transaction) {
+async function syncCatalog(product: Product, sentOptions: OptionInput[], variants: VariantInput[], oldOptions: ProductOption[], oldVariants: VariantRow[], t: Transaction) {
+    // 0. Names / values matching a template of the product's (possibly new) category take the template's
+    //    spelling (PART2 Phase 1), e.g. "colour" -> "Color". The variants name the options as SENT, so the
+    //    value ids below are keyed by the sent option name.
+    const options = applyTemplateSpelling(sentOptions, await loadCategoryTemplates(product.productCategoryId, t));
+
     // 1. Options and values: update / create / bring back; remember the ids by name for the variants
     const valueId = new Map<string, number>(); // "optionKey|valueKey" -> value id
     const keptOptionIds = new Set<number>();
@@ -140,7 +148,7 @@ async function syncCatalog(product: Product, options: OptionInput[], variants: V
     for (const [position, input] of options.entries()) {
         const option =
             (input.id !== undefined ? oldOptions.find((o) => o.id === input.id) : undefined) ??
-            oldOptions.find((o) => !keptOptionIds.has(o.id) && nameKey(o.name) === nameKey(input.name));
+            oldOptions.find((o) => !keptOptionIds.has(o.id) && optionKey(o.name) === optionKey(input.name));
         if (input.id !== undefined && option?.id !== input.id) throw new BadRequestError(`Option ${input.id} does not belong to this product`);
 
         const fields = { name: normaliseName(input.name), displayType: input.displayType ?? "buttons", position, archivedAt: null };
@@ -167,7 +175,7 @@ async function syncCatalog(product: Product, options: OptionInput[], variants: V
                 : await ProductOptionValue.create({ optionId: saved.id, ...valueFields }, { transaction: t });
             usedHere.add(savedValue.id);
             keptValueIds.add(savedValue.id);
-            valueId.set(`${nameKey(input.name)}|${nameKey(v.value)}`, savedValue.id);
+            valueId.set(`${nameKey(sentOptions[position].name)}|${nameKey(sentOptions[position].values[valuePosition].value)}`, savedValue.id);
         }
     }
 

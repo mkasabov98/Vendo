@@ -60,40 +60,6 @@
     }
 }
 
-// ── Sort pills ─────────────────────────────────────────────────
-
-.sort-pills {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.sort-pill {
-    all: unset;
-    display: block;
-    padding: 7px 14px;
-    border-radius: 8px;
-    font-size: 0.875rem;
-    font-weight: 500;
-    cursor: pointer;
-    border: 1.5px solid var(--p-surface-200);
-    background: transparent;
-    color: var(--p-text-color);
-    transition: all 0.15s ease;
-    text-align: left;
-
-    &:hover {
-        background: var(--p-surface-100);
-        border-color: var(--p-surface-300);
-    }
-
-    &.active {
-        background: var(--p-surface-800);
-        border-color: var(--p-surface-800);
-        color: var(--p-surface-0);
-    }
-}
-
 // ── Category checkboxes ────────────────────────────────────────
 
 .category-list {

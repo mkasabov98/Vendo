@@ -1,37 +1,29 @@
-import { Component, OnDestroy, OnInit } from "@angular/core";
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { CommonModule, Location } from "@angular/common";
 import { ActivatedRoute, Router, RouterModule } from "@angular/router";
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from "@angular/forms";
 import { FormsModule } from "@angular/forms";
 import { Subject, take, takeUntil } from "rxjs";
 
 import { ButtonModule } from "primeng/button";
 import { ImageModule } from "primeng/image";
-import { TagModule } from "primeng/tag";
 import { SkeletonModule } from "primeng/skeleton";
-import { TabsModule } from "primeng/tabs";
-import { RatingModule } from "primeng/rating";
-import { ProgressBarModule } from "primeng/progressbar";
-import { AvatarModule } from "primeng/avatar";
-import { DividerModule } from "primeng/divider";
 import { BreadcrumbModule } from "primeng/breadcrumb";
 import { InputNumberModule } from "primeng/inputnumber";
-import { FloatLabelModule } from "primeng/floatlabel";
-import { TextareaModule } from "primeng/textarea";
 import { SelectModule } from "primeng/select";
 import { TooltipModule } from "primeng/tooltip";
+import { SizeGuideDialogComponent } from "../size-guide-dialog/size-guide-dialog.component";
 import { MenuItem } from "primeng/api";
 
 import { ProductsService } from "../services/products.service";
-import { ReviewService } from "../services/review.service";
 import { CartService } from "../services/cart.service";
 import { AuthService } from "../../auth/services/auth.service";
 import { ToastService } from "../../shared/services/toast.service";
-import { productDetail, productOption, productVariant } from "../models/products.models";
-import { productReview } from "../models/review.models";
+import { cardProduct, productDetail, productOption, productVariant, sortByOptions } from "../models/products.models";
+import { ProductCardComponent } from "../product-card/product-card.component";
+import { ProductReviewsComponent } from "../product-reviews/product-reviews.component";
+import { usePlaceholder } from "../../shared/utils/placeholder-image";
 import { loggedUser, UserRoles } from "../../auth/models/auth.models";
 import { NO_USER } from "../../shared/constants/constants";
-import { getInventoryStatus, getInventorySeverity, InventoryStatus, InventorySeverity } from "../../shared/utils/stock.utils";
 import { LoadErrorComponent } from "../../shared/components/load-error/load-error.component";
 import { failureText } from "../../shared/errors/failure";
 import {
@@ -52,23 +44,17 @@ import {
         LoadErrorComponent,
         CommonModule,
         RouterModule,
-        ReactiveFormsModule,
         FormsModule,
         ButtonModule,
         ImageModule,
-        TagModule,
         SkeletonModule,
-        TabsModule,
-        RatingModule,
-        ProgressBarModule,
-        AvatarModule,
-        DividerModule,
         BreadcrumbModule,
         InputNumberModule,
-        FloatLabelModule,
-        TextareaModule,
         SelectModule,
         TooltipModule,
+        SizeGuideDialogComponent,
+        ProductCardComponent,
+        ProductReviewsComponent,
     ],
     templateUrl: "./product-page.component.html",
     styleUrl: "./product-page.component.scss",
@@ -77,33 +63,44 @@ export class ProductPageComponent implements OnInit, OnDestroy {
     private destroy$ = new Subject<void>();
 
     public product: productDetail | null = null;
-    public reviews: productReview[] = [];
-    public hasReviewed: boolean | null = null;
-    public canReview: boolean | null = null;
     public loadingProduct = true;
-    public loadingReviews = true;
     public productUnavailable = false;
     public loadError: string | null = null;
-    public reviewsError: string | null = null;
-    public submittingReview = false;
-    public editingReview = false;
 
     public loggedUser: loggedUser = NO_USER;
     public readonly NO_USER = NO_USER;
     public UserRoles = UserRoles;
     public quantity = 1;
-    public activeTab = 'description';
+    private scrollToReviewsOnLoad = false; // ?tab=reviews (profile: "Write a review")
+
+    // Page redesign: the option the customer must still choose (after "Add to cart" without a choice),
+    // the value under the pointer (its name next to the option label), a picked gallery image,
+    // "More from <category>" and the phone's sticky add-to-cart bar.
+    public attentionOptionId: number | null = null;
+    public previewValue: Record<number, string | null> = {};
+    public imageOverride: string | null = null;
+    public related: cardProduct[] = [];
+    public showStickyBar = false;
+    private addObserver: IntersectionObserver | null = null;
+
+    // The main add-to-cart row: the sticky bar shows while it is out of view (phones)
+    @ViewChild("reviewsCmp") reviewsSection?: ProductReviewsComponent;
+
+    @ViewChild("addRow") set addRow(el: ElementRef<HTMLElement> | undefined) {
+        this.addObserver?.disconnect();
+        this.addObserver = null;
+        if (!el || typeof IntersectionObserver === "undefined") return;
+        // Shown whenever the main button is off screen (below the first screen on phones, or scrolled past);
+        // hidden while it is visible, so there are never two buttons in view. CSS shows the bar on phones only.
+        this.addObserver = new IntersectionObserver(([entry]) => (this.showStickyBar = !entry.isIntersecting));
+        this.addObserver.observe(el.nativeElement);
+    }
 
     // The customer's choice of options and the variant it points to (always set for a product without options)
     public selection: Selection = {};
     public selectedVariant: productVariant | null = null;
     // Items of the "dropdown" options, rebuilt when the selection changes (not on every change detection)
     public dropdownItems: Record<number, { label: string; value: number; disabled: boolean }[]> = {};
-
-    public reviewForm = new FormGroup({
-        starReview: new FormControl<number | null>(null, [Validators.required]),
-        reviewText: new FormControl<string>(""),
-    });
 
     public breadcrumbHome: MenuItem = { icon: "pi pi-home", routerLink: "/vendo" };
     public breadcrumbItems: MenuItem[] = [];
@@ -112,7 +109,6 @@ export class ProductPageComponent implements OnInit, OnDestroy {
         private route: ActivatedRoute,
         private router: Router,
         private productsService: ProductsService,
-        private reviewService: ReviewService,
         private cartService: CartService,
         private authService: AuthService,
         private toastService: ToastService,
@@ -126,16 +122,11 @@ export class ProductPageComponent implements OnInit, OnDestroy {
 
         this.route.params.pipe(takeUntil(this.destroy$)).subscribe((params) => {
             const id = parseInt(params["id"], 10);
-            this.loadProduct(id);
-            this.loadReviews(id);
+            this.loadProduct(id); // the reviews section loads the reviews of the product it gets
         });
 
-        if (this.route.snapshot.queryParams['tab'] === 'reviews') {
-            this.activeTab = 'reviews';
-            setTimeout(() => {
-                document.querySelector('.p-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }, 300);
-        }
+        // Reviews are a section now (no tabs): ?tab=reviews scrolls to it once the page is there
+        this.scrollToReviewsOnLoad = this.route.snapshot.queryParams["tab"] === "reviews";
     }
 
     loadProduct(id: number) {
@@ -148,6 +139,10 @@ export class ProductPageComponent implements OnInit, OnDestroy {
             .subscribe({
                 next: (product) => {
                     this.product = product;
+                    this.attentionOptionId = null;
+                    this.previewValue = {};
+                    this.imageOverride = null;
+                    this.loadRelated(product);
                     const fromUrl = Number(this.route.snapshot.queryParamMap.get("variant")) || null;
                     this.selection = initialSelection(product.options, product.variants, fromUrl);
                     this.quantity = 1;
@@ -161,6 +156,10 @@ export class ProductPageComponent implements OnInit, OnDestroy {
                         { label: product.name },
                     ];
                     this.loadingProduct = false;
+                    if (this.scrollToReviewsOnLoad) {
+                        this.scrollToReviewsOnLoad = false;
+                        setTimeout(() => this.scrollToReviews(), 300);
+                    }
                 },
                 error: (err) => {
                     this.loadingProduct = false;
@@ -171,10 +170,26 @@ export class ProductPageComponent implements OnInit, OnDestroy {
             });
     }
 
+    // "More from <category>": popular products of the same category (the listing endpoint), without this one
+    private loadRelated(product: productDetail) {
+        this.related = [];
+        this.productsService
+            .getProducts({ categories: [product.ProductCategory.id], itemsPerPage: 5, pageNumber: 0, sortBy: sortByOptions.REVIEW })
+            .pipe(take(1))
+            .subscribe({
+                next: (res) => (this.related = res.data.filter((p) => p.id !== product.id).slice(0, 4)),
+                error: () => (this.related = []), // optional block: no error message
+            });
+    }
+
+    scrollToReviews() {
+        document.getElementById("reviews")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
     retry() {
         const id = parseInt(this.route.snapshot.params["id"], 10);
         this.loadProduct(id);
-        this.loadReviews(id);
+        this.reviewsSection?.reload();
     }
 
     navigateToCategory() {
@@ -183,60 +198,9 @@ export class ProductPageComponent implements OnInit, OnDestroy {
             categories: [this.product.ProductCategory.id],
             sortBy: undefined,
             searchString: "",
+            options: {},
         });
         this.router.navigate(["/vendo"]);
-    }
-
-    loadReviews(id: number) {
-        this.loadingReviews = true;
-        this.reviewsError = null;
-        this.reviewService
-            .getReviews(id)
-            .pipe(take(1))
-            .subscribe({
-                next: (res) => {
-                    this.reviews = res.reviews;
-                    this.hasReviewed = res.hasReviewed;
-                    this.canReview = res.canReview;
-
-                    if (this.product) {
-                        this.product.reviewsCount = res.reviews.length;
-                        this.product.starReview = res.reviews.length
-                            ? res.reviews.reduce((sum, r) => sum + r.starReview, 0) / res.reviews.length
-                            : null;
-                    }
-
-                    if (this.hasReviewed) {
-                        const mine = this.reviews.find((r) => r.isOwn);
-                        if (mine) {
-                            this.reviewForm.patchValue({
-                                starReview: mine.starReview,
-                                reviewText: mine.review ?? "",
-                            });
-                        }
-                    }
-                    this.loadingReviews = false;
-                },
-                error: (err) => {
-                    this.loadingReviews = false;
-                    this.reviewsError = failureText(err);
-                },
-            });
-    }
-
-    get myReview(): productReview | undefined {
-        return this.reviews.find((r) => r.isOwn);
-    }
-
-    get ratingBreakdown(): { stars: number; count: number; percentage: number }[] {
-        return [5, 4, 3, 2, 1].map((stars) => {
-            const count = this.reviews.filter((r) => Math.round(r.starReview) === stars).length;
-            return {
-                stars,
-                count,
-                percentage: this.reviews.length ? Math.round((count / this.reviews.length) * 100) : 0,
-            };
-        });
     }
 
     // ── Options and variants ───────────────────────────────────────────────────────────────────
@@ -246,18 +210,51 @@ export class ProductPageComponent implements OnInit, OnDestroy {
         return this.selectedVariant?.stock ?? this.product?.stock ?? 0;
     }
 
-    get inventoryStatus(): InventoryStatus {
-        return getInventoryStatus(this.currentStock);
+    // One stock message for what the customer is looking at (replaces the image badge and the status tag)
+    get stockLine(): { text: string; tone: "ok" | "warn" | "danger" | "muted" } {
+        const p = this.product;
+        if (!p) return { text: "", tone: "muted" };
+        if (p.stock === 0 || p.isActive === false) return { text: "Sold out", tone: "danger" };
+        const missing = firstMissingOption(p.options, this.selection);
+        if (missing) return { text: `Choose a ${missing.name.toLowerCase()} to see availability`, tone: "muted" };
+        const v = this.selectedVariant;
+        const where = p.hasOptions && v?.label ? ` in ${v.label}` : "";
+        if (!v || v.stock === 0) return { text: `Sold out${where}`, tone: "danger" };
+        if (v.stock < 10) return { text: `Only ${v.stock} left${where}`, tone: "warn" };
+        return { text: "In stock", tone: "ok" };
     }
 
-    get inventorySeverity(): InventorySeverity {
-        return getInventorySeverity(this.currentStock);
-    }
-
-    // Chosen variant's image, else the chosen colour's, else the product's
+    // The picked thumbnail, else the chosen variant's image, else the chosen colour's, else the product's
     get displayImage(): string {
         if (!this.product) return "";
-        return this.selectedVariant?.imageUrl ?? imageOfSelection(this.product.options, this.selection) ?? this.product.imageUrl;
+        return this.imageOverride ?? this.selectedVariant?.imageUrl ?? imageOfSelection(this.product.options, this.selection) ?? this.product.imageUrl;
+    }
+
+    // Thumbnails: the product image and the images of colour values (shown when there is more than one)
+    get gallery(): { url: string; label: string; optionId: number | null; valueId: number | null }[] {
+        if (!this.product) return [];
+        const items = [{ url: this.product.imageUrl, label: this.product.name, optionId: null as number | null, valueId: null as number | null }];
+        for (const o of this.product.options) {
+            for (const v of o.values) {
+                if (v.imageUrl && !items.some((i) => i.url === v.imageUrl)) items.push({ url: v.imageUrl, label: v.value, optionId: o.id, valueId: v.id });
+            }
+        }
+        return items.length > 1 ? items : [];
+    }
+
+    // A colour thumbnail chooses that colour; the product thumbnail just shows the product image
+    pickImage(item: { url: string; optionId: number | null; valueId: number | null }) {
+        if (item.optionId !== null && item.valueId !== null && this.valueStateOf(item.optionId, item.valueId) !== "unavailable") {
+            this.selectValue(item.optionId, item.valueId);
+            this.imageOverride = null;
+        } else {
+            this.imageOverride = item.url;
+        }
+    }
+
+    // The name next to an option's label: the value under the pointer, else the chosen one
+    shownValue(option: productOption): string | null {
+        return this.previewValue[option.id] ?? this.chosenValue(option);
     }
 
     // The chosen variant's price; before that "From $X" when the variants' prices differ
@@ -268,6 +265,13 @@ export class ProductPageComponent implements OnInit, OnDestroy {
         return { from: Number(this.product.maxPrice ?? min) > min, amount: min };
     }
 
+    // The main button stays usable while options are missing: a click then points at the first missing one
+    get addDisabled(): boolean {
+        const p = this.product;
+        if (!p || p.isActive === false || p.stock === 0) return true;
+        return !!this.selectedVariant && this.selectedVariant.stock === 0;
+    }
+
     get canAddToCart(): boolean {
         return !!this.product && this.product.isActive !== false && !!this.selectedVariant && this.selectedVariant.stock > 0;
     }
@@ -275,9 +279,23 @@ export class ProductPageComponent implements OnInit, OnDestroy {
     get addToCartLabel(): string {
         if (!this.product) return "Add to Cart";
         const missing = firstMissingOption(this.product.options, this.selection);
-        if (missing) return `Select ${missing.name.toLowerCase()}`;
-        if (this.selectedVariant && this.selectedVariant.stock === 0) return "Sold out";
-        return "Add to Cart";
+        if (this.product.stock === 0 || (!missing && this.selectedVariant?.stock === 0)) return "Sold out";
+        return "Add to cart";
+    }
+
+    // ── Size guide (PART2 Phase 3) ─────────────────────────────────────────────────────────────
+
+    sizeGuideOpen = false;
+
+    // The link is shown next to an option named "Size" (any case)
+    isSizeOption(option: productOption): boolean {
+        return option.name.trim().toLowerCase() === "size";
+    }
+
+    // The size the customer has chosen (the size guide highlights its row)
+    get chosenSize(): string | null {
+        const size = this.product?.options.find((o) => this.isSizeOption(o));
+        return size ? this.chosenValue(size) : null;
     }
 
     chosenValue(option: productOption): string | null {
@@ -292,6 +310,8 @@ export class ProductPageComponent implements OnInit, OnDestroy {
         if (!this.product || valueId === null) return;
         if (this.valueStateOf(optionId, valueId) === "unavailable") return;
         this.selection = choose(this.product.options, this.product.variants, this.selection, optionId, valueId);
+        this.imageOverride = null;
+        if (this.attentionOptionId === optionId) this.attentionOptionId = null;
         this.onSelectionChanged(true);
     }
 
@@ -322,6 +342,21 @@ export class ProductPageComponent implements OnInit, OnDestroy {
         }
     }
 
+    // "Add to cart" (main button and the phone bar): with an option missing, scroll to it, mark it and focus
+    // its first choosable value instead of doing nothing
+    onAddClick() {
+        if (!this.product || this.addDisabled) return;
+        const missing = firstMissingOption(this.product.options, this.selection);
+        if (missing) {
+            this.attentionOptionId = missing.id;
+            const group = document.getElementById(`option-${missing.id}`);
+            group?.scrollIntoView({ behavior: "smooth", block: "center" });
+            group?.querySelector<HTMLElement>("button:not([disabled]), .p-select")?.focus({ preventScroll: true });
+            return;
+        }
+        this.addToCart();
+    }
+
     addToCart() {
         if (!this.canAddToCart || !this.selectedVariant) return;
         this.cartService
@@ -330,37 +365,12 @@ export class ProductPageComponent implements OnInit, OnDestroy {
             .subscribe();
     }
 
-    submitReview() {
-        if (this.reviewForm.invalid || this.submittingReview) return;
-        const { starReview, reviewText } = this.reviewForm.value;
-        this.submittingReview = true;
-
-        const obs = this.hasReviewed
-            ? this.reviewService.updateReview(this.myReview!.id, starReview!, reviewText || null)
-            : this.reviewService.createReview(this.product!.id, starReview!, reviewText || null);
-
-        obs.pipe(take(1)).subscribe({
-            next: () => {
-                this.toastService.show(
-                    this.hasReviewed ? "Review updated!" : "Review submitted!",
-                    "success",
-                );
-                this.editingReview = false;
-                this.submittingReview = false;
-                this.loadReviews(this.product!.id);
-            },
-            error: (err) => {
-                this.toastService.show(err.error?.message ?? "Failed to submit review", "warn");
-                this.submittingReview = false;
-            },
-        });
-    }
-
     onImageError(event: Event) {
-        (event.target as HTMLImageElement).src = "https://placehold.co/400x300?text=No+Image";
+        usePlaceholder(event);
     }
 
     ngOnDestroy() {
+        this.addObserver?.disconnect();
         this.destroy$.next();
     }
 }

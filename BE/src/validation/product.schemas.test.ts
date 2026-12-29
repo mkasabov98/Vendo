@@ -36,6 +36,11 @@ describe("product document validation", () => {
         ).toEqual([]);
     });
 
+    it("rejects Color and Colour as two options of one product", () => {
+        const two = [{ name: "Color", values: [{ value: "Red" }] }, { name: "Colour", values: [{ value: "Blue" }] }];
+        expect(problems({ ...base, options: two, variants: [variant({ Color: "Red", Colour: "Blue" })] })).toEqual(['options.1.name: "Colour" is used twice']);
+    });
+
     it("accepts a product without options as one variant with no values", () => {
         expect(problems({ ...base, options: [], variants: [variant({}, { sku: "MUG-1" })] })).toEqual([]);
     });

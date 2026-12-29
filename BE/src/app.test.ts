@@ -1,7 +1,7 @@
 import type { AddressInfo } from "node:net";
 import http from "node:http";
 import jwt from "jsonwebtoken";
-import { DatabaseError, UniqueConstraintError } from "sequelize";
+import { DatabaseError, Op, UniqueConstraintError } from "sequelize";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The real app (middleware, routers, controllers) without a database: model calls are stubbed.
@@ -312,6 +312,23 @@ describe("bad input is a 400, and never an alert", () => {
         expect(vi.mocked(Product.findAndCountAll).mock.calls[0][0]?.order).toEqual([["createdAt", "DESC"]]);
     });
 
+    it("stockFilter=soldoutvariants: active products with options and a sold-out variant (not with status=inactive)", async () => {
+        expect((await get("/app/admin/products?stockFilter=soldoutvariants", bearer(admin))).status).toBe(200);
+        const where = vi.mocked(Product.findAndCountAll).mock.calls[0][0]?.where as Record<string | symbol, unknown>;
+        expect(where).toMatchObject({ isActive: true, hasOptions: true });
+        expect(JSON.stringify(where[Op.and])).toContain("sv.stock = 0");
+        vi.mocked(Product.findAndCountAll).mockClear();
+        await get("/app/admin/products?stockFilter=soldoutvariants&status=inactive", bearer(admin));
+        expect(vi.mocked(Product.findAndCountAll).mock.calls[0][0]?.where).toMatchObject({ isActive: false, hasOptions: true });
+    });
+
+    it("stockFilter=lowvariants: active products with a variant below 10 (above 0)", async () => {
+        expect((await get("/app/admin/products?stockFilter=lowvariants", bearer(admin))).status).toBe(200);
+        const where = vi.mocked(Product.findAndCountAll).mock.calls[0][0]?.where as Record<string | symbol, unknown>;
+        expect(where).toMatchObject({ isActive: true });
+        expect(JSON.stringify(where[Op.and])).toContain("lv.stock > 0 AND lv.stock < 10");
+    });
+
     it.each(["/app/products/%E0", "/app/review/%E0", "/app/products/%zz"])("B8: %s", async (path) => {
         const res = await get(path);
         expect(res.status).toBe(400);
@@ -376,7 +393,10 @@ describe("product variants (storefront reads)", () => {
         vi.spyOn(Product, "findOne").mockResolvedValue({
             id: 7,
             imageUrl: "tshirt.jpg",
-            toJSON: () => ({ id: 7, name: "T-shirt", finalPrice: "20.00", maxPrice: "23.00", hasOptions: true }),
+            toJSON: () => ({
+                id: 7, name: "T-shirt", finalPrice: "20.00", maxPrice: "23.00", hasOptions: true, sizeGuide: null,
+                ProductCategory: { id: 2, categoryName: "Clothing", sizeGuide: { unit: "cm", columns: ["Size"], rows: [["M"]] } },
+            }),
         } as never);
         vi.mocked(ProductOption.findAll).mockResolvedValue([
             { id: 2, name: "Size", displayType: "buttons", position: 1, values: [{ id: 11, value: "M", swatchHex: null, imageUrl: null, position: 0 }] },
@@ -390,6 +410,9 @@ describe("product variants (storefront reads)", () => {
         expect(res.status).toBe(200);
         const body = await res.json();
         expect(body).toMatchObject({ id: 7, hasOptions: true, maxPrice: "23.00" });
+        // no own guide: the category's, and only once (not also inside ProductCategory)
+        expect(body.sizeGuide).toEqual({ unit: "cm", columns: ["Size"], rows: [["M"]] });
+        expect(body.ProductCategory).toEqual({ id: 2, categoryName: "Clothing" });
         expect(body.options.map((o: { name: string }) => o.name)).toEqual(["Size", "Color"]); // order as loaded (position ASC in SQL)
         expect(body.variants).toEqual([
             { id: 102, sku: "TSH-102", price: 20, stock: 4, imageUrl: "red.jpg", label: "Red / M", optionValueIds: [11, 20], isActive: true, isDefault: false },
@@ -471,5 +494,72 @@ describe("admin product document: bad input is a 400", () => {
 
     it("GET /app/admin/products/abc is a 400", async () => {
         expect((await get("/app/admin/products/abc", bearer(admin))).status).toBe(400);
+    });
+});
+
+describe("option filters: bad input is a 400", () => {
+    it.each([
+        "/app/products?options=%7B",
+        "/app/products?options=%5B%5D",
+        "/app/products?options=%7B%22Size%22%3A%22M%22%7D",
+        "/app/products?options=a&options=b",
+        "/app/products/filters?categories=abc",
+        "/app/products/filters?options=%7B%22Size%22%3A%5B1%5D%7D",
+        "/app/products/filters?searchString=a&searchString=b",
+    ])("%s", async (path) => {
+        expect((await get(path)).status).toBe(400);
+        expect(captured.alerts).toEqual([]);
+    });
+
+    it("without categories the filters are empty (no database query)", async () => {
+        const res = await get("/app/products/filters");
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual([]);
+    });
+});
+
+describe("size guides: bad input is a 400", () => {
+    const send = (method: string, path: string, body: unknown, headers: Record<string, string> = bearer(admin)) =>
+        fetch(`${base}${path}`, { method, body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } });
+    const guide = { unit: "cm", columns: ["Size"], rows: [["S"]] };
+
+    it.each([
+        [{}],
+        [{ sizeGuide: "<table>" }],
+        [{ sizeGuide: { ...guide, rows: [["S", "extra"]] } }],
+        [{ sizeGuide: guide, categoryName: "x" }],
+    ])("PUT category %j", async (body) => {
+        expect((await send("PUT", "/app/admin/categories/2/size-guide", body)).status).toBe(400);
+        expect(captured.alerts).toEqual([]);
+    });
+
+    it("a product's own guide is validated too; the routes are admin only", async () => {
+        expect((await send("PATCH", "/app/admin/products/update/7", { sizeGuide: { ...guide, columns: [] } })).status).toBe(400);
+        expect((await get("/app/admin/categories/abc/size-guide", bearer(admin))).status).toBe(400);
+        expect((await get("/app/admin/categories/2/size-guide")).status).toBe(401);
+        expect((await send("PUT", "/app/admin/categories/2/size-guide", { sizeGuide: null }, {})).status).toBe(401);
+    });
+});
+
+describe("category option templates: bad input is a 400", () => {
+    const put = (path: string, body: unknown, headers: Record<string, string> = bearer(admin)) =>
+        fetch(`${base}${path}`, { method: "PUT", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } });
+
+    it.each([
+        [{}],
+        [{ options: [{ name: "Size", values: [] }] }],
+        [{ options: [{ name: "Size", values: [{ value: "M" }] }, { name: "SIZE", values: [{ value: "L" }] }] }],
+        [{ options: [{ name: "Color", values: [{ value: "Red", swatchHex: "#red" }] }] }],
+        [{ options: [{ name: "Size", values: [{ value: "M" }] }], categoryId: 3 }],
+    ])("%j", async (body) => {
+        expect((await put("/app/admin/categories/2/option-templates", body)).status).toBe(400);
+        expect(captured.alerts).toEqual([]);
+    });
+
+    it("a bad category id is a 400, and the routes are admin only", async () => {
+        expect((await get("/app/admin/categories/abc/option-templates", bearer(admin))).status).toBe(400);
+        expect((await put("/app/admin/categories/abc/option-templates", { options: [] })).status).toBe(400);
+        expect((await get("/app/admin/categories/2/option-templates")).status).toBe(401);
+        expect((await put("/app/admin/categories/2/option-templates", { options: [] }, {})).status).toBe(401);
     });
 });

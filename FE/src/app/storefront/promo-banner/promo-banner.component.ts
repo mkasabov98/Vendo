@@ -123,7 +123,7 @@ export class PromoBannerComponent implements OnInit, OnChanges, OnDestroy {
     openCta() {
         if (this.preview || !this.banner.cta) return;
         const current = this.productsService.filtersSubject.getValue();
-        this.productsService.filtersSubject.next({ ...current, categories: [this.banner.cta.categoryId], searchString: "" });
+        this.productsService.filtersSubject.next({ ...current, categories: [this.banner.cta.categoryId], searchString: "", options: {} });
         this.router.navigate(["/vendo"]);
         window.scrollTo({ top: 0, behavior: "smooth" });
     }

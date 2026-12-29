@@ -1,12 +1,9 @@
 import { Routes } from '@angular/router';
 import { HomePage } from './storefront/home-page/home-page.component';
-import { CartComponent } from './storefront/cart/cart.component';
 import { userGuard } from './shared/guards/user.guard';
 import { adminGuard } from './shared/guards/admin.guard';
 import { nonAdminGuard } from './shared/guards/non-admin.guard';
 import { LayoutComponent } from './storefront/layout/layout.component';
-import { ProfileComponent } from './storefront/profile/profile.component';
-import { ProductPageComponent } from './storefront/product-page/product-page.component';
 import { cartGuard } from './shared/guards/cart.guard';
 
 export const routes: Routes = [
@@ -19,18 +16,19 @@ export const routes: Routes = [
                 path: '',
                 component: HomePage
             },
+            // Loaded on demand (like /admin): the home page (the listing) stays the only page in the initial bundle
             {
                 path: 'product/:id',
-                component: ProductPageComponent
+                loadComponent: () => import('./storefront/product-page/product-page.component').then(m => m.ProductPageComponent)
             },
             {
                 path: 'cart',
-                component: CartComponent,
+                loadComponent: () => import('./storefront/cart/cart.component').then(m => m.CartComponent),
                 canActivate: [cartGuard]
             },
             {
                 path: 'profile',
-                component: ProfileComponent,
+                loadComponent: () => import('./storefront/profile/profile.component').then(m => m.ProfileComponent),
                 canActivate: [userGuard]
             }
         ],

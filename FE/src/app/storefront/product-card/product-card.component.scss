@@ -1,36 +1,34 @@
+// Product card (hybrid design): square image without a frame, calm hover (soft shadow only), colour dots /
+// size count, compact rating and a labelled action on the price row. Every row has a fixed height, so the
+// prices of a row of cards line up.
+
+:host {
+    display: block;
+}
+
 .product-card {
-    width: 100%;
-    border-radius: var(--p-border-radius-xl);
-    overflow: hidden;
-    background: var(--p-content-background);
-    border: 1px solid var(--p-surface-200);
-    cursor: pointer;
-    transition: transform var(--p-app-transition-slow) var(--p-app-easing),
-                box-shadow var(--p-app-transition-slow) var(--p-app-easing);
+    position: relative; // the stretched name link covers the card
     display: flex;
     flex-direction: column;
+    height: 100%;
+    border-radius: var(--p-border-radius-xl);
+    transition: background-color 0.2s ease;
 
-    &:hover {
-        transform: translateY(-4px);
-        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.1);
-
-        .card-img {
-            transform: scale(1.04);
-        }
-
-        .hover-overlay {
-            opacity: 1;
-        }
+    &:hover .card-image,
+    &:focus-within .card-image {
+        box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
     }
 }
 
-// ── Image section ──────────────────────────────────────────────
+// ── Image ───────────────────────────────────────────────────────
 
-.card-image-wrapper {
+.card-image {
     position: relative;
-    height: 200px;
+    aspect-ratio: 1 / 1;
+    border-radius: var(--p-border-radius-xl);
     overflow: hidden;
-    flex-shrink: 0;
+    background: var(--p-surface-100);
+    transition: box-shadow 0.25s ease;
 }
 
 .card-img {
@@ -38,114 +36,182 @@
     height: 100%;
     object-fit: cover;
     display: block;
-    transition: transform 0.35s var(--p-app-easing);
+}
+
+.sold-out .card-img {
+    opacity: 0.55;
 }
 
 .stock-badge {
     position: absolute;
     top: 10px;
     left: 10px;
-    font-size: 0.68rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
     padding: 3px 9px;
-    border-radius: 5px;
-    color: var(--p-surface-0);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92);
+    color: var(--p-orange-700);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 
-    &.out-of-stock {
-        background: var(--p-app-badge-danger);
-    }
-
-    &.low-stock {
-        background: var(--p-app-badge-warning);
+    &.danger {
+        color: var(--p-red-700);
     }
 }
 
-.hover-overlay {
-    position: absolute;
-    inset: 0;
-    background: var(--p-app-overlay-mask);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    opacity: 0;
-    transition: opacity var(--p-app-transition-base) var(--p-app-easing);
-}
-
-
-// ── Body section ───────────────────────────────────────────────
+// ── Text ────────────────────────────────────────────────────────
 
 .card-body {
-    padding: 14px 15px 15px;
     display: flex;
     flex-direction: column;
     flex: 1;
+    padding: 12px 2px 2px;
 }
 
 .product-name {
+    margin: 0;
     font-size: var(--p-typography-font-size-sm);
     font-weight: 600;
-    margin: 0 0 8px;
-    line-height: 1.45;
+    line-height: 1.4;
+    height: 2.8em; // exactly two lines: every card's rows below line up
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
-    min-height: 2.7em;
 }
 
-.review-row {
+.card-link {
+    color: var(--p-text-color);
+    text-decoration: none;
+
+    // Stretched link: the whole card is the link's click area
+    &::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: var(--p-border-radius-xl);
+    }
+
+    &:focus-visible {
+        outline: none;
+
+        &::after {
+            outline: 2px solid var(--p-surface-800);
+            outline-offset: 4px;
+        }
+    }
+}
+
+.product-card:hover .card-link {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.variant-row {
     display: flex;
     align-items: center;
-    gap: 5px;
-    margin-bottom: 12px;
-}
-
-.stars {
-    display: flex;
-    gap: 1px;
-}
-
-.star-filled {
-    font-size: 0.72rem;
-    color: var(--p-app-star-color);
-}
-
-.star-empty {
-    font-size: 0.72rem;
-    color: var(--p-surface-300);
-}
-
-.review-count {
-    font-size: 0.78rem;
+    gap: 8px;
+    height: 18px;
+    margin-top: 6px;
+    font-size: 0.74rem;
     color: var(--p-text-muted-color);
 }
 
-.no-reviews {
-    font-size: 0.78rem;
-    color: var(--p-surface-400);
-    font-style: italic;
+.swatches {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+
+    .swatch {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
+    }
+
+    .more {
+        margin-left: 2px;
+        font-weight: 600;
+    }
 }
 
-// ── Footer ─────────────────────────────────────────────────────
+.rating {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 18px;
+    margin-top: 4px;
+    font-size: 0.76rem;
+
+    i {
+        font-size: 0.72rem;
+        color: var(--p-app-star-color);
+    }
+
+    .rating-value {
+        font-weight: 700;
+        color: var(--p-text-color);
+    }
+
+    .rating-count,
+    .no-reviews {
+        color: var(--p-text-muted-color);
+    }
+}
+
+// ── Price and action ───────────────────────────────────────────
 
 .card-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     margin-top: auto;
+    padding-top: 10px;
 }
 
 .price {
-    font-size: 1.15rem;
+    font-size: 1.1rem;
     font-weight: 700;
     color: var(--p-surface-900);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
 }
 
 .price-from {
-    font-size: 0.75em;
+    margin-right: 2px;
+    font-size: 0.72em;
     font-weight: 600;
     color: var(--p-text-muted-color);
-    margin-right: 2px;
+}
+
+// Above the stretched link, and at least 40 px high (touch)
+:host ::ng-deep .card-action {
+    position: relative;
+    z-index: 1;
+    min-height: 40px;
+    padding-inline: 14px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+:host ::ng-deep p-button {
+    position: relative;
+    z-index: 1;
+}
+
+// Narrow cards (phones, two columns): the action goes under the price, full width
+@media (max-width: 768px) {
+    .card-footer {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+    }
+
+    :host ::ng-deep .card-action {
+        width: 100%;
+        justify-content: center;
+    }
 }

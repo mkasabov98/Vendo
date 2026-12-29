@@ -1,3 +1,4 @@
+import { SizeGuide } from "../../shared/models/size-guide.models";
 export interface AdminProduct {
     id: number;
     name: string;
@@ -8,6 +9,7 @@ export interface AdminProduct {
     maxPrice?: number | string | null;
     hasOptions?: boolean;
     variantCount?: number; // list only
+    soldOutVariantCount?: number | string; // list only: active variants with stock 0
     imageUrl: string;
     stock: number; // with options: the total of the variants
     starReview: number | null;
@@ -27,7 +29,8 @@ export interface AdminProductsParams {
     sortBy?: string;
     sortDir?: "asc" | "desc";
     status?: "all" | "active" | "inactive";
-    stockFilter?: "all" | "instock" | "lowstock" | "outofstock";
+    // lowvariants / soldoutvariants: products with a variant that is low (0 < stock < 10) / sold out (PART2 Phase 4)
+    stockFilter?: "all" | "instock" | "lowstock" | "outofstock" | "lowvariants" | "soldoutvariants";
 }
 
 export interface AdminProductsResponse {
@@ -76,6 +79,7 @@ export interface AdminVariant {
 }
 
 export interface AdminProductDocument extends AdminProduct {
+    sizeGuide: SizeGuide | null; // the product's own guide (null = its category's)
     options: AdminOption[];
     variants: AdminVariant[]; // archived ones are not included
 }
@@ -89,6 +93,7 @@ export interface ProductSavePayload {
     margin: number;
     imageUrl: string;
     isActive: boolean;
+    sizeGuide: SizeGuide | null; // own size guide; null = the category's
     options: {
         id?: number;
         name: string;

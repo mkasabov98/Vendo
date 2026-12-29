@@ -1,0 +1,110 @@
+:host {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.hint {
+    color: var(--p-text-muted-color);
+    font-size: 0.76rem;
+    font-weight: 400;
+}
+
+.guide-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    .head-label { font-size: 0.8rem; color: var(--p-surface-600); font-weight: 600; }
+}
+
+.unit-toggle {
+    display: inline-flex;
+    border: 1px solid var(--p-surface-300);
+    border-radius: 8px;
+    overflow: hidden;
+
+    button {
+        all: unset;
+        padding: 4px 12px;
+        font-size: 0.8rem;
+        cursor: pointer;
+        color: var(--p-surface-700);
+
+        & + button { border-left: 1px solid var(--p-surface-300); }
+        &:hover { background: var(--p-surface-100); }
+        &:focus-visible { outline: 2px solid var(--p-primary-400); outline-offset: -2px; }
+        &.active { background: var(--p-surface-800); color: var(--p-surface-0); }
+    }
+}
+
+.guide-scroll {
+    overflow: auto;
+    max-height: 360px;
+    border: 1px solid var(--p-surface-200);
+    border-radius: var(--p-border-radius-md);
+}
+
+.guide-table {
+    border-collapse: collapse;
+    font-size: 0.84rem;
+
+    th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: var(--p-surface-100);
+        padding: 6px;
+    }
+
+    td { padding: 3px 6px; border-top: 1px solid var(--p-surface-100); }
+
+    input {
+        width: 110px;
+        box-sizing: border-box;
+        padding: 5px 8px;
+        font-size: 0.84rem;
+    }
+
+    th input { font-weight: 700; }
+    input.size-cell { font-weight: 700; }
+
+    .c-action { width: 1%; }
+}
+
+.col-head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.icon-btn {
+    all: unset;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    color: var(--p-text-muted-color);
+    cursor: pointer;
+
+    i { font-size: 0.72rem; }
+    &:hover { background: var(--p-surface-200); color: var(--p-surface-800); }
+    &:focus-visible { outline: 2px solid var(--p-primary-400); }
+}
+
+.guide-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.note-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--p-surface-600);
+}
+
+textarea { width: 100%; font-size: 0.84rem; }

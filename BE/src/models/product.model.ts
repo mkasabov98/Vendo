@@ -1,6 +1,7 @@
 import { DataTypes, Model, Optional } from "sequelize";
 import sequelize from "../config/database";
 import { ProductCategory } from "./category.model";
+import type { SizeGuide } from "../validation/sizeGuide.schemas";
 
 interface ProductAttributes {
     id: number;
@@ -17,9 +18,10 @@ interface ProductAttributes {
     starReview: number;
     reviewsCount: number;
     isActive: boolean;
+    sizeGuide: SizeGuide | null; // own size guide; null = the category's (PART2 Phase 3)
 }
 
-export type ProductCreationAttributes = Optional<ProductAttributes, "id" | "finalPrice" | "maxPrice" | "hasOptions" | "imageUrl" | "stock" | "starReview" | "isActive">;
+export type ProductCreationAttributes = Optional<ProductAttributes, "id" | "finalPrice" | "maxPrice" | "hasOptions" | "imageUrl" | "stock" | "starReview" | "isActive" | "sizeGuide">;
 
 export class Product extends Model<ProductAttributes, ProductCreationAttributes> implements ProductAttributes {
     public id!: number;
@@ -36,6 +38,7 @@ export class Product extends Model<ProductAttributes, ProductCreationAttributes>
     public starReview!: number;
     public reviewsCount!: number;
     public isActive!: boolean;
+    public sizeGuide!: SizeGuide | null;
 
     public ProductCategory?: ProductCategory;
 
@@ -113,6 +116,16 @@ Product.init(
             type: DataTypes.BOOLEAN,
             allowNull: false,
             defaultValue: true,
+        },
+        sizeGuide: {
+            type: DataTypes.JSON,
+            allowNull: true,
+            defaultValue: null,
+            // MySQL returns JSON columns parsed, MariaDB (JSON = LONGTEXT) returns a string: accept both.
+            get() {
+                const raw = this.getDataValue("sizeGuide") as unknown;
+                return typeof raw === "string" ? JSON.parse(raw) : (raw ?? null);
+            },
         },
     },
     {

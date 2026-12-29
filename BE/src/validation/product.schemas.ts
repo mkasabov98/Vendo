@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { decimal, id, idParams, nonEmptyString } from "./common.schemas";
 import { OPTION_DISPLAY_TYPES } from "../models/productOption.model";
-import { CATALOG_LIMITS, nameKey } from "../services/catalog/pricing";
+import { CATALOG_LIMITS, nameKey, optionKey } from "../services/catalog/pricing";
+import { sizeGuideSchema } from "./sizeGuide.schemas";
 
 const imageUrl = z.union([z.literal(""), z.url({ protocol: /^https?$/ }).max(2048)]);
 const supplyPrice = decimal(0.01, 99999999.99); // DECIMAL(10,2)
@@ -11,14 +12,14 @@ const name50 = nonEmptyString(CATALOG_LIMITS.maxNameLength);
 
 // ── Options and variants (PRODUCT-VARIANTS-PLAN-PART1.md Phase 5) ───────────────────────────────
 
+// Shared with the category option templates (category.schemas.ts)
+export const optionName = name50;
+export const swatchHex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "must be a colour like #c0392b");
+
 const optionValueInput = z.strictObject({
     id: id.optional(),
     value: name50,
-    swatchHex: z
-        .string()
-        .regex(/^#[0-9a-fA-F]{6}$/, "must be a colour like #c0392b")
-        .nullable()
-        .optional(),
+    swatchHex: swatchHex.nullable().optional(),
     imageUrl: imageUrl.nullable().optional(),
 });
 
@@ -67,7 +68,7 @@ export function catalogProblems(doc: { options?: OptionInput[]; variants?: Varia
     const optionNames = new Map<string, Set<string>>(); // name key -> value keys
     doc.options.forEach((o, i) => {
         const key = nameKey(o.name);
-        if (optionNames.has(key)) problems.push([["options", i, "name"], `"${o.name}" is used twice`]);
+        if (optionNames.has(key) || [...optionNames.keys()].some((k) => optionKey(k) === optionKey(key))) problems.push([["options", i, "name"], `"${o.name}" is used twice`]);
         const values = new Set<string>();
         o.values.forEach((v, j) => {
             if (values.has(nameKey(v.value))) problems.push([["options", i, "values", j, "value"], `"${v.value}" is used twice in ${o.name}`]);
@@ -129,6 +130,7 @@ const productFields = {
     stock,
     imageUrl,
     isActive: z.boolean(),
+    sizeGuide: sizeGuideSchema.nullable(), // own size guide; null = the category's
     options: z.array(optionInput).max(CATALOG_LIMITS.maxOptions),
     variants: z.array(variantInput).min(1).max(CATALOG_LIMITS.maxVariants),
 };
@@ -140,6 +142,7 @@ export const createProductSchema = withCatalogRules(
         stock: productFields.stock.optional(),
         imageUrl: imageUrl.optional(),
         isActive: productFields.isActive.optional(),
+        sizeGuide: productFields.sizeGuide.optional(),
         options: productFields.options.optional(),
         variants: productFields.variants.optional(),
     }),

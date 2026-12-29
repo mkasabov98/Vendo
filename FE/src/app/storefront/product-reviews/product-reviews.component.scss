@@ -1,0 +1,278 @@
+// Reviews section of the product page: rating overview, review list, write / edit form, info notes.
+// Stars are amber (the --p-rating-icon-* colours are set by the product page and inherited).
+
+.reviews-panel {
+    padding: 0;
+}
+
+.reviews-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+// Rating overview card
+
+.rating-overview {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    padding: 28px 32px;
+    background: var(--p-content-background);
+    border-radius: var(--p-border-radius-xl);
+    border: 1px solid var(--p-surface-200);
+    margin-bottom: 28px;
+}
+
+.rating-score-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    min-width: 130px;
+    padding-right: 8px;
+}
+
+.score-big {
+    font-size: 3.5rem;
+    font-weight: 700;
+    color: var(--p-surface-900);
+    line-height: 1;
+}
+
+.score-sub {
+    font-size: 0.8rem;
+    color: var(--p-text-muted-color);
+    font-weight: 500;
+}
+
+.rating-bars-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-left: 8px;
+}
+
+.bar-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.bar-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    min-width: 28px;
+    color: var(--p-surface-700);
+    display: flex;
+    align-items: center;
+    gap: 3px;
+
+    i {
+        font-size: 0.65rem;
+        color: var(--p-app-star-color);
+    }
+}
+
+::ng-deep .rating-bar {
+    flex: 1;
+    height: 8px !important;
+    border-radius: var(--p-border-radius-full) !important;
+
+    .p-progressbar-value {
+        background: var(--p-app-star-color) !important;
+        border-radius: var(--p-border-radius-full) !important;
+    }
+}
+
+.bar-count {
+    font-size: 0.8rem;
+    color: var(--p-text-muted-color);
+    min-width: 20px;
+    text-align: right;
+}
+
+// Individual reviews
+
+.review-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.review-item {
+    padding: 20px;
+    background: var(--p-content-background);
+    border-radius: var(--p-border-radius-xl);
+    border: 1px solid var(--p-surface-200);
+    transition: border-color var(--p-app-transition-base);
+
+    &.own-review {
+        border-color: var(--p-primary-200);
+        background: var(--p-primary-50);
+    }
+}
+
+.review-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+::ng-deep .review-avatar.p-avatar {
+    background: var(--p-primary-100) !important;
+    color: var(--p-primary-700) !important;
+    font-weight: 700 !important;
+    font-size: 0.9rem !important;
+    width: 2.2rem !important;
+    height: 2.2rem !important;
+    flex-shrink: 0;
+}
+
+.reviewer-info {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.reviewer-name {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--p-surface-800);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.own-badge {
+    background: var(--p-primary-100);
+    color: var(--p-primary-700);
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: var(--p-border-radius-full);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.review-date {
+    font-size: 0.78rem;
+    color: var(--p-text-muted-color);
+}
+
+::ng-deep .review-stars .p-rating-icon {
+    font-size: 0.85rem !important;
+}
+
+.review-text {
+    font-size: 0.9rem;
+    line-height: 1.65;
+    color: var(--p-surface-700);
+    margin: 0 0 4px;
+}
+
+::ng-deep .edit-review-btn {
+    margin-top: 6px;
+}
+
+// Empty reviews state
+
+.empty-reviews {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 48px 0;
+    color: var(--p-text-muted-color);
+
+    i {
+        font-size: 2.5rem;
+        color: var(--p-surface-300);
+    }
+
+    p {
+        font-size: 1rem;
+        font-weight: 600;
+        margin: 0;
+        color: var(--p-text-color);
+    }
+
+    span {
+        font-size: 0.875rem;
+    }
+}
+
+// Write / Edit review form
+
+.review-form-section {
+    margin-top: 8px;
+}
+
+.form-title {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--p-surface-800);
+    margin: 0 0 20px;
+}
+
+.review-form {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.form-rating-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.form-label {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--p-surface-700);
+}
+
+.review-textarea {
+    width: 100%;
+    resize: vertical;
+    border-radius: var(--p-border-radius-lg);
+}
+
+.form-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+// Review info CTA (not eligible / not logged in)
+
+.review-cta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 18px;
+    background: var(--p-surface-100);
+    border-radius: var(--p-border-radius-lg);
+    border: 1px solid var(--p-surface-200);
+    font-size: 0.875rem;
+    color: var(--p-text-muted-color);
+    margin-top: 16px;
+
+    i {
+        font-size: 1rem;
+        color: var(--p-primary-400);
+        flex-shrink: 0;
+    }
+}
+
+@media (max-width: 768px) {
+    .rating-overview { flex-direction: column; gap: 16px; padding: 20px; }
+    ::ng-deep .rating-overview .p-divider-vertical { display: none; }
+    .rating-bars-col { width: 100%; padding-left: 0; }
+}

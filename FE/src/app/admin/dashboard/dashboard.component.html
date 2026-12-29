@@ -138,10 +138,16 @@
             <!-- Low stock alert -->
             @if (stats.lowStock.length > 0) {
                 <div class="dash-card">
-                    <h3 class="card-title">
-                        <i class="pi pi-exclamation-triangle warning-icon"></i>
-                        Low Stock Alert
-                    </h3>
+                    <div class="low-stock-head">
+                        <h3 class="card-title">
+                            <i class="pi pi-exclamation-triangle warning-icon"></i>
+                            Low Stock Alert
+                            <span class="low-stock-count">{{ stats.lowStockCount }} variant{{ stats.lowStockCount === 1 ? "" : "s" }} below 10</span>
+                        </h3>
+                        @if (stats.lowStockCount > stats.lowStock.length) {
+                            <a class="view-all" routerLink="/admin/products" [queryParams]="{ stockFilter: 'lowvariants' }">View all <i class="pi pi-arrow-right"></i></a>
+                        }
+                    </div>
                     <p-table [value]="stats.lowStock" styleClass="low-stock-table">
                         <ng-template #header>
                             <tr>
@@ -151,8 +157,16 @@
                             </tr>
                         </ng-template>
                         <ng-template #body let-item>
-                            <tr>
-                                <td class="name-cell">{{ item.name }}</td>
+                            <tr class="low-stock-row" tabindex="0" role="link" [attr.aria-label]="'Edit ' + item.name + (item.variantLabel ? ', ' + item.variantLabel : '')" (click)="openProduct(item.id, item.variantId)" (keydown.enter)="openProduct(item.id, item.variantId)">
+                                <td class="name-cell">
+                                    <span class="ls-name">{{ item.name }}</span>
+                                    @if (item.variantLabel || item.sku) {
+                                        <span class="ls-variant">
+                                            @if (item.variantLabel) { {{ item.variantLabel }} }
+                                            @if (item.sku) { <span class="ls-sku">{{ item.sku }}</span> }
+                                        </span>
+                                    }
+                                </td>
                                 <td>{{ item.category }}</td>
                                 <td class="num-cell">
                                     <p-tag [value]="stockLabel(item.stock)" [severity]="stockSeverity(item.stock)"></p-tag>

@@ -1,4 +1,5 @@
-import { Component, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { AfterViewInit, Component, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { ActivatedRoute, Router } from "@angular/router";
 import { ProductFormComponent } from "./product-form/product-form.component";
 import { FormsModule } from "@angular/forms";
 import { CurrencyPipe, DatePipe } from "@angular/common";
@@ -16,7 +17,7 @@ import { TooltipModule } from "primeng/tooltip";
 import { DialogModule } from "primeng/dialog";
 import { AdminProductsService } from "../services/admin-products.service";
 import { AdminCategoriesService } from "../services/admin-categories.service";
-import { AdminProduct, AdminProductsParams } from "../models/admin-products.models";
+import { AdminProduct, AdminProductsParams, AdminVariant } from "../models/admin-products.models";
 import { ToastService } from "../../shared/services/toast.service";
 import { getInventorySeverity } from "../../shared/utils/stock.utils";
 
@@ -43,7 +44,7 @@ import { getInventorySeverity } from "../../shared/utils/stock.utils";
     templateUrl: "./products.component.html",
     styleUrl: "./products.component.scss",
 })
-export class AdminProductsComponent implements OnInit, OnDestroy {
+export class AdminProductsComponent implements OnInit, AfterViewInit, OnDestroy {
     @ViewChild("dt") dt!: Table;
     @ViewChild(ProductFormComponent) productForm!: ProductFormComponent;
 
@@ -87,7 +88,13 @@ export class AdminProductsComponent implements OnInit, OnDestroy {
         { label: "In Stock", value: "instock" },
         { label: "Low Stock", value: "lowstock" },
         { label: "Out of Stock", value: "outofstock" },
+        { label: "Has low-stock variants", value: "lowvariants" },
+        { label: "Has sold-out variants", value: "soldoutvariants" },
     ];
+
+    // Expanded rows: a product's variants, loaded on first expand (PART2 Phase 4)
+    expandedRows: Record<number, boolean> = {};
+    variantsOf: Record<number, AdminVariant[] | "loading" | "error"> = {};
 
     showSelectionWarning = false;
     private pendingAction: (() => void) | null = null;
@@ -146,9 +153,15 @@ export class AdminProductsComponent implements OnInit, OnDestroy {
         private adminProductsService: AdminProductsService,
         private adminCategoriesService: AdminCategoriesService,
         private toastService: ToastService,
+        private route: ActivatedRoute,
+        private router: Router,
     ) {}
 
     ngOnInit() {
+        // Links from the dashboard: ?stockFilter=lowvariants (before the table's first load)
+        const stock = this.route.snapshot.queryParamMap.get("stockFilter");
+        if (stock && this.stockFilterOptions.some((o) => o.value === stock)) this.stockFilter = stock;
+
         this.adminCategoriesService
             .getCategories()
             .pipe(take(1))
@@ -163,6 +176,45 @@ export class AdminProductsComponent implements OnInit, OnDestroy {
             });
 
         this.searchSubject.pipe(debounceTime(400), distinctUntilChanged(), takeUntil(this.destroy$)).subscribe(() => this.resetAndLoad());
+    }
+
+    // ?edit=<productId>[&variant=<variantId>] (dashboard low-stock rows): opens the product form on that product
+    // (and variant), then clears the URL
+    ngAfterViewInit() {
+        const id = Number(this.route.snapshot.queryParamMap.get("edit"));
+        const variant = Number(this.route.snapshot.queryParamMap.get("variant")) || null;
+        const hasParams = this.route.snapshot.queryParamMap.keys.length > 0;
+        if (hasParams) this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
+        if (!Number.isInteger(id) || id <= 0) return;
+        this.adminProductsService
+            .getProduct(id)
+            .pipe(take(1))
+            .subscribe({
+                next: (product) => this.productForm.open("edit", product, variant),
+                error: () => this.toastService.show("That product could not be loaded", "error"),
+            });
+    }
+
+    onRowExpand(event: { data: AdminProduct }) {
+        const id = event.data.id;
+        if (Array.isArray(this.variantsOf[id])) return;
+        this.variantsOf[id] = "loading";
+        this.adminProductsService
+            .getProduct(id)
+            .pipe(take(1))
+            .subscribe({
+                next: (doc) => (this.variantsOf[id] = doc.variants),
+                error: () => (this.variantsOf[id] = "error"),
+            });
+    }
+
+    variantList(id: number): AdminVariant[] {
+        const v = this.variantsOf[id];
+        return Array.isArray(v) ? v : [];
+    }
+
+    soldOut(product: AdminProduct): number {
+        return Number(product.soldOutVariantCount ?? 0);
     }
 
     onLazyLoad(event: TableLazyLoadEvent) {
@@ -192,6 +244,8 @@ export class AdminProductsComponent implements OnInit, OnDestroy {
             .subscribe({
                 next: (res) => {
                     this.products = res.data;
+                    this.expandedRows = {};
+                    this.variantsOf = {}; // stock may have changed: load again on expand
                     this.totalRecords = res.meta.totalItems;
                     this.selectedProducts = [];
                     this.loading = false;
@@ -278,6 +332,10 @@ export class AdminProductsComponent implements OnInit, OnDestroy {
     }
     openEdit(product: AdminProduct) {
         this.productForm.open("edit", product);
+    }
+    // A variant sub-row: the form opens on the product with that variant scrolled to, highlighted and focused
+    openEditVariant(product: AdminProduct, variantId: number) {
+        this.productForm.open("edit", product, variantId);
     }
     openCopy(product: AdminProduct) {
         this.productForm.open("copy", product);

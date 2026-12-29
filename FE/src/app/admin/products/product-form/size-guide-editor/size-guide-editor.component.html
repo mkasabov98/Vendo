@@ -1,0 +1,80 @@
+<div class="guide-head">
+    <span class="head-label">Measurements in</span>
+    <div class="unit-toggle" role="radiogroup" aria-label="Unit of the measurements">
+        @for (u of units; track u.label) {
+            <button type="button" role="radio" [attr.aria-checked]="guide.unit === u.value" [class.active]="guide.unit === u.value" (click)="setUnit(u.value)">{{ u.label }}</button>
+        }
+    </div>
+</div>
+
+<div class="guide-scroll">
+    <table class="guide-table">
+        <thead>
+            <tr>
+                @for (col of guide.columns; track $index; let i = $index) {
+                    <th>
+                        <div class="col-head">
+                            <input
+                                pInputText
+                                [ngModel]="col"
+                                (ngModelChange)="setColumn(i, $event)"
+                                [placeholder]="i === 0 ? 'Size' : 'Heading'"
+                                [attr.aria-label]="'Column ' + (i + 1) + ' heading'"
+                                [maxlength]="LIMITS.maxCell"
+                            />
+                            @if (guide.columns.length > 1) {
+                                <button type="button" class="icon-btn" (click)="removeColumn(i)" [attr.aria-label]="'Remove column ' + (col || i + 1)">
+                                    <i class="pi pi-times"></i>
+                                </button>
+                            }
+                        </div>
+                    </th>
+                }
+                <th class="c-action"></th>
+            </tr>
+        </thead>
+        <tbody>
+            @for (row of guide.rows; track $index; let r = $index) {
+                <tr>
+                    @for (cell of row; track $index; let c = $index) {
+                        <td>
+                            <input
+                                pInputText
+                                [class.size-cell]="c === 0"
+                                [ngModel]="cell"
+                                (ngModelChange)="setCell(r, c, $event)"
+                                [attr.aria-label]="(guide.columns[c] || 'Column ' + (c + 1)) + ', row ' + (r + 1)"
+                                [maxlength]="LIMITS.maxCell"
+                            />
+                        </td>
+                    }
+                    <td class="c-action">
+                        @if (guide.rows.length > 1) {
+                            <button type="button" class="icon-btn" (click)="removeRow(r)" [attr.aria-label]="'Remove row ' + (row[0] || r + 1)">
+                                <i class="pi pi-trash"></i>
+                            </button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<div class="guide-actions">
+    <p-button label="Add row" icon="pi pi-plus" size="small" severity="secondary" [outlined]="true" [disabled]="guide.rows.length >= LIMITS.maxRows" (onClick)="addRow()" />
+    <p-button label="Add column" icon="pi pi-plus" size="small" severity="secondary" [outlined]="true" [disabled]="guide.columns.length >= LIMITS.maxColumns" (onClick)="addColumn()" />
+    <small class="hint">{{ guide.rows.length }} / {{ LIMITS.maxRows }} rows · {{ guide.columns.length }} / {{ LIMITS.maxColumns }} columns · empty rows are left out</small>
+</div>
+
+<label class="note-label" for="guide-note">Note for customers <span class="hint">(optional)</span></label>
+<textarea
+    pTextarea
+    id="guide-note"
+    rows="2"
+    [autoResize]="true"
+    [ngModel]="guide.note"
+    (ngModelChange)="guide.note = $event; touch()"
+    [maxlength]="LIMITS.maxNote"
+    placeholder="e.g. Body measurements. Between two sizes? Take the larger one."
+></textarea>

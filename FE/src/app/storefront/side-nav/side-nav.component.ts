@@ -2,9 +2,11 @@ import { Component, OnDestroy, OnInit, signal } from "@angular/core";
 import { ProductsService } from "../services/products.service";
 import { Subject, take, takeUntil } from "rxjs";
 import { CommonModule } from "@angular/common";
-import { productCategory, sortByOptions } from "../models/products.models";
+import { optionSelection, productCategory, sortByOptions } from "../models/products.models";
 import { ButtonModule } from "primeng/button";
 
+// The sidebar: categories. Option filters (Size, Color, …) and sorting are in the filter bar above the
+// product grid (FilterBarComponent); they count here for "Clear all filters".
 @Component({
     selector: "app-side-nav",
     imports: [CommonModule, ButtonModule],
@@ -18,24 +20,21 @@ export class SideNavComponent implements OnInit, OnDestroy {
     public productCategories = signal<productCategory[]>([]);
     public selectedCategories = signal<number[]>([]);
     public sortBy: sortByOptions | undefined = undefined;
-
-    public sortOptions = [
-        { label: "Price ↑", value: sortByOptions.ASC },
-        { label: "Price ↓", value: sortByOptions.DESC },
-        { label: "Top Rated", value: sortByOptions.REVIEW },
-    ];
+    public selectedOptions: optionSelection = {};
 
     constructor(private productsService: ProductsService) {}
 
     get activeFilterCount(): number {
-        return this.selectedCategories().length + (this.sortBy ? 1 : 0);
+        const values = Object.values(this.selectedOptions).reduce((sum, v) => sum + v.length, 0);
+        return this.selectedCategories().length + (this.sortBy ? 1 : 0) + values;
     }
 
     ngOnInit() {
-        // Not inside fetchCategories: sorting must follow the filters also when the categories fail
+        // Not inside fetchCategories: the selection must follow the filters also when the categories fail
         this.productsService.filtersSubject.pipe(takeUntil(this.destroy$)).subscribe((filters) => {
             this.selectedCategories.set([...filters.categories]);
             this.sortBy = filters.sortBy;
+            this.selectedOptions = filters.options;
         });
         this.fetchCategories();
     }
@@ -50,21 +49,13 @@ export class SideNavComponent implements OnInit, OnDestroy {
             });
     }
 
-    onSortSelect(value: sortByOptions) {
-        this.sortBy = this.sortBy === value ? undefined : value;
-        const current = this.productsService.filtersSubject.getValue();
-        this.productsService.filtersSubject.next({ ...current, sortBy: this.sortBy });
-    }
-
     isCategorySelected(id: number): boolean {
         return this.selectedCategories().includes(id);
     }
 
     toggleCategory(id: number) {
         const current = this.selectedCategories();
-        const updated = current.includes(id)
-            ? current.filter((x) => x !== id)
-            : [...current, id];
+        const updated = current.includes(id) ? current.filter((x) => x !== id) : [...current, id];
         this.selectedCategories.set(updated);
         const currentFilters = this.productsService.filtersSubject.getValue();
         this.productsService.filtersSubject.next({ ...currentFilters, categories: updated });
@@ -74,7 +65,7 @@ export class SideNavComponent implements OnInit, OnDestroy {
         this.sortBy = undefined;
         this.selectedCategories.set([]);
         const current = this.productsService.filtersSubject.getValue();
-        this.productsService.filtersSubject.next({ ...current, categories: [], sortBy: undefined });
+        this.productsService.filtersSubject.next({ ...current, categories: [], sortBy: undefined, options: {} });
     }
 
     ngOnDestroy(): void {

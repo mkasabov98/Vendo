@@ -24,6 +24,9 @@
             <app-promo-banner [banner]="banner" variant="hero" class="home-hero" />
         }
 
+        <!-- Option filters (Size ▾, Color ▾, …) and Sort ▾ -->
+        <app-filter-bar />
+
         <!-- Results bar -->
         <div class="results-bar">
             <span class="results-count">
@@ -39,9 +42,9 @@
                         <i class="pi pi-times"></i>
                     </span>
                 }
-                @if (currentFilters.sortBy) {
-                    <span class="filter-chip" (click)="removeSort()">
-                        {{ getSortLabel(currentFilters.sortBy) }}
+                @for (chip of selectedOptionValues; track chip.name + chip.value) {
+                    <span class="filter-chip" (click)="removeOptionValue(chip.name, chip.value)">
+                        {{ chip.name }}: {{ chip.value }}
                         <i class="pi pi-times"></i>
                     </span>
                 }
@@ -58,14 +61,16 @@
         <div class="cards-wrapper">
             @if (loading) {
                 @for (item of skeletonItems; track $index) {
+                    <!-- Same shape as the product card: square image, name, variants, rating, price + action -->
                     <div class="skeleton-card">
-                        <p-skeleton height="200px" borderRadius="0" />
+                        <p-skeleton styleClass="skeleton-img" borderRadius="16px" />
                         <div class="skeleton-body">
                             <p-skeleton width="85%" height="0.9rem" />
-                            <p-skeleton width="55%" height="0.9rem" />
+                            <p-skeleton width="40%" height="0.75rem" />
+                            <p-skeleton width="30%" height="0.75rem" />
                             <div class="skeleton-footer">
                                 <p-skeleton width="40%" height="1.3rem" />
-                                <p-skeleton width="2.2rem" height="2.2rem" borderRadius="50%" />
+                                <p-skeleton width="5rem" height="2.5rem" borderRadius="999px" />
                             </div>
                         </div>
                     </div>

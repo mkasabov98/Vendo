@@ -11,20 +11,6 @@
         </div>
 
         <div class="filter-section">
-            <div class="section-label">Sort by</div>
-            <div class="sort-pills">
-                @for (opt of sortOptions; track opt.value) {
-                    <button
-                        class="sort-pill"
-                        [class.active]="sortBy === opt.value"
-                        (click)="onSortSelect(opt.value)">
-                        {{ opt.label }}
-                    </button>
-                }
-            </div>
-        </div>
-
-        <div class="filter-section">
             <div class="section-label">Category</div>
             <div class="category-list">
                 @for (cat of productCategories(); track cat.id) {

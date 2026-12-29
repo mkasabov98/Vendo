@@ -2,7 +2,6 @@ import { NextFunction, Response } from "express";
 import { AuthRequest } from "../../middlewares/authenticate.middleware";
 import { Product } from "../../models/product.model";
 import { User } from "../../models/user.model";
-import { ProductCategory } from "../../models/category.model";
 import { Order } from "../../models/order.model";
 import { OrderProduct } from "../../models/orderProduct.model";
 import { Op, fn, col, QueryTypes } from "sequelize";
@@ -10,6 +9,7 @@ import sequelize from "../../config/database";
 import { UserRoles } from "../../enums/user-enums.enum";
 import { OrderStatuses } from "../../enums/order-enums.enum";
 import { getStartDate } from "./admin.utils";
+import { loadVariantDetails } from "../../services/catalog/productView";
 
 // GET /app/admin/dashboard?timeframe=30d&categoryId=1&status=1
 export const getDashboardStats = async (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -138,26 +138,34 @@ export const getDashboardStats = async (req: AuthRequest, res: Response, next: N
         );
         const profit = parseFloat((profitRow[0] as any)?.profit ?? "0") || 0;
 
-        // Low stock (<10 units, active products only)
-        const lowStockRows = await Product.findAll({
-            where: { stock: { [Op.gt]: 0, [Op.lt]: 10 }, isActive: true },
-            include: [{ model: ProductCategory, as: "ProductCategory", attributes: ["categoryName"] }],
-            attributes: ["id", "name", "stock"],
-            order: [["stock", "ASC"]],
-            limit: 10,
-        });
-
-        const lowStock = lowStockRows.map((p: any) => ({
-            id: p.id,
-            name: p.name,
-            stock: p.stock,
-            category: p.ProductCategory?.categoryName ?? "",
-        }));
+        // Low stock per VARIANT (PRODUCT-VARIANTS-PLAN-PART2.md Phase 4): active, not archived variants of active
+        // products with 0 < stock < 10, lowest first. A product without options is its one default variant.
+        // Sold-out variants (stock 0) are not "low": the products list has the "Has sold-out variants" filter.
+        const LOW_STOCK_SQL = `FROM ProductVariants v JOIN Products p ON p.id = v.productId
+             WHERE v.isActive = 1 AND v.archivedAt IS NULL AND p.isActive = 1 AND v.stock > 0 AND v.stock < 10`;
+        const [lowStockIds, lowStockTotal] = await Promise.all([
+            sequelize.query<{ id: number }>(`SELECT v.id ${LOW_STOCK_SQL} ORDER BY v.stock ASC, p.name ASC, v.position ASC LIMIT 10`, { type: QueryTypes.SELECT }),
+            sequelize.query<{ n: number | string }>(`SELECT COUNT(*) AS n ${LOW_STOCK_SQL}`, { type: QueryTypes.SELECT }),
+        ]);
+        const details = await loadVariantDetails(lowStockIds.map((r) => r.id));
+        const lowStock = lowStockIds
+            .map((r) => details.get(r.id))
+            .filter((d) => d !== undefined)
+            .map((d) => ({
+                id: d.productId, // the product (the dashboard opens its form)
+                variantId: d.variantId,
+                name: d.name,
+                variantLabel: d.variantLabel, // "Red / M"; null for a product without options
+                sku: d.sku,
+                stock: d.stock,
+                category: d.category,
+            }));
+        const lowStockCount = Number(lowStockTotal[0]?.n ?? 0);
 
         // Global totals (unaffected by filters)
         const [totalProducts, totalUsers] = await Promise.all([Product.count(), User.count({ where: { role: UserRoles.User } })]);
 
-        res.json({ revenue, orderCount, avgOrderValue, profit, ordersByStatus, topProducts, lowStock, totalProducts, totalUsers });
+        res.json({ revenue, orderCount, avgOrderValue, profit, ordersByStatus, topProducts, lowStock, lowStockCount, totalProducts, totalUsers });
     } catch (error) {
         next(error);
     }

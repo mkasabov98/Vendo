@@ -384,3 +384,41 @@
         grid-template-columns: 1fr 1fr;
     }
 }
+
+// ── Low stock per variant (PART2 Phase 4) ──────────────────────
+
+.low-stock-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.low-stock-count {
+    margin-left: 6px;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--p-text-muted-color);
+}
+
+.view-all {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--p-primary-700);
+    text-decoration: none;
+    white-space: nowrap;
+
+    i { font-size: 0.7rem; }
+    &:hover { text-decoration: underline; }
+}
+
+.low-stock-row {
+    cursor: pointer;
+
+    &:hover td { background: var(--p-surface-50); }
+    &:focus-visible { outline: 2px solid var(--p-primary-400); outline-offset: -2px; }
+
+    .ls-name { display: block; }
+    .ls-variant { display: block; font-size: 0.78rem; font-weight: 500; color: var(--p-text-muted-color); }
+    .ls-sku { margin-left: 6px; font-family: ui-monospace, monospace; font-size: 0.72rem; color: var(--p-surface-400); }
+}

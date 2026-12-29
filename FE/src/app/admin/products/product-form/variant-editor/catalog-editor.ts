@@ -6,6 +6,7 @@
 // matches variants by combination, and values by id (a renamed value keeps its id).
 
 import { AdminProductDocument, OptionDisplayType, ProductSavePayload } from "../../../models/admin-products.models";
+import { OptionTemplate, OptionTemplatesPayload, OptionTemplateValue } from "../../../models/admin-categories.models";
 
 export const LIMITS = { maxOptions: 3, maxValuesPerOption: 30, maxVariants: 100, maxNameLength: 50 };
 export const MAX_PRICE = 99999999.99;
@@ -42,7 +43,16 @@ export interface EditVariant {
     selected: boolean; // for the bulk actions
 }
 
-const nameKey = (text: string) => text.trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
+export const nameKey = (text: string) => text.trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
+
+// Option names are matched to templates with British / American spellings treated as one ("Colour" = "Color"),
+// the same rule as the backend (services/catalog/templates.ts)
+const OPTION_ALIASES: Record<string, string> = { colour: "color", colours: "color", colors: "color" };
+export const optionKey = (name: string) => {
+    const key = nameKey(name);
+    return OPTION_ALIASES[key] ?? key;
+};
+export const isColourOption = (name: string) => optionKey(name) === "color";
 const keyOf = (uids: number[]) => [...uids].sort((a, b) => a - b).join("-");
 
 // finalPrice = supply × (1 + margin / 100), half-up to the cent (same integer maths as the backend)
@@ -59,14 +69,25 @@ export function suggestDisplayType(name: string, values: string[]): OptionDispla
     return "buttons";
 }
 
-// A starting swatch colour for common colour names (the admin can change it); grey otherwise
-const COLOUR_NAMES: Record<string, string> = {
-    black: "#1f1f1f", white: "#f5f5f5", grey: "#9e9e9e", gray: "#9e9e9e", silver: "#c0c0c0", charcoal: "#36454f",
-    red: "#c0392b", burgundy: "#7a1f32", maroon: "#800000", pink: "#f2b8c6", orange: "#e67e22", yellow: "#f2c230",
-    gold: "#d4af37", beige: "#d9c7a7", cream: "#f3ead3", brown: "#7b4a2a", tan: "#c9a27e", khaki: "#b5a26a",
-    green: "#27ae60", olive: "#6b6b3a", sage: "#9caf88", mint: "#a8e6cf", teal: "#008080", blue: "#2e86c1",
-    navy: "#1f2a44", "light blue": "#b4d4ee", "sky blue": "#8cc4e8", purple: "#8e44ad", lilac: "#c8a2c8",
+// Common colours: the starting swatch colour of a typed colour name, and the palette a colour option gets
+// when the category has no colour template (the admin picks from it like from a template).
+const COMMON_COLOURS: [string, string][] = [
+    ["Black", "#1f1f1f"], ["White", "#f5f5f5"], ["Grey", "#9e9e9e"], ["Silver", "#c0c0c0"], ["Charcoal", "#36454f"],
+    ["Navy", "#1f2a44"], ["Blue", "#2e86c1"], ["Light Blue", "#b4d4ee"], ["Sky Blue", "#8cc4e8"], ["Teal", "#008080"],
+    ["Green", "#27ae60"], ["Olive", "#6b6b3a"], ["Sage", "#9caf88"], ["Mint", "#a8e6cf"], ["Yellow", "#f2c230"],
+    ["Gold", "#d4af37"], ["Orange", "#e67e22"], ["Red", "#c0392b"], ["Burgundy", "#7a1f32"], ["Maroon", "#800000"],
+    ["Pink", "#f2b8c6"], ["Purple", "#8e44ad"], ["Lilac", "#c8a2c8"], ["Brown", "#7b4a2a"], ["Tan", "#c9a27e"],
+    ["Khaki", "#b5a26a"], ["Beige", "#d9c7a7"], ["Cream", "#f3ead3"],
+];
+const COLOUR_NAMES: Record<string, string> = { ...Object.fromEntries(COMMON_COLOURS.map(([name, hex]) => [nameKey(name), hex])), gray: "#9e9e9e" };
+
+export const COMMON_COLOUR_TEMPLATE: OptionTemplate = {
+    name: "Color",
+    displayType: "swatch",
+    position: 0,
+    values: COMMON_COLOURS.map(([value, swatchHex], position) => ({ value, swatchHex, position })),
 };
+
 export function swatchFor(value: string): string {
     return COLOUR_NAMES[nameKey(value)] ?? "#9e9e9e";
 }
@@ -127,6 +148,16 @@ export class CatalogEditor {
         return editor;
     }
 
+    // Options from a category's templates (PART2 Phase 1), with the template's names and display types.
+    //   selectValues = false: a new product of the category — its options start with no values and the
+    //                         admin picks them from the template palette (nothing chosen they did not pick).
+    //   selectValues = true:  the category "Options" dialog, which edits the templates themselves.
+    static fromTemplates(templates: OptionTemplate[], selectValues: boolean): CatalogEditor {
+        const editor = new CatalogEditor();
+        editor.applyTemplate(templates, selectValues);
+        return editor;
+    }
+
     get hasOptions(): boolean {
         return this.options.length > 0;
     }
@@ -177,6 +208,126 @@ export class CatalogEditor {
         this.regenerate();
     }
 
+    // Removes every value of the option (e.g. to pick a few colours from a long template)
+    clearValues(option: EditOption): void {
+        option.values = [];
+        this.regenerate();
+    }
+
+    // ── Category templates (PART2 Phase 1) ─────────────────────────────────────────────────────
+
+    templateOf(option: EditOption, templates: OptionTemplate[]): OptionTemplate | undefined {
+        const key = optionKey(option.name);
+        return key ? templates.find((t) => optionKey(t.name) === key) : undefined;
+    }
+
+    // The option's saved / edited value for a template value, if chosen
+    chosenValue(option: EditOption, tv: OptionTemplateValue): EditValue | undefined {
+        return option.values.find((v) => nameKey(v.value) === nameKey(tv.value));
+    }
+
+    // Template values the option does not have yet
+    missingTemplateValues(option: EditOption, templates: OptionTemplate[]): OptionTemplateValue[] {
+        const template = this.templateOf(option, templates);
+        if (!template) return [];
+        return template.values.filter((tv) => !this.chosenValue(option, tv));
+    }
+
+    // Values of an option that has a template but are not in it (they sort after the template's values in
+    // the storefront filters)
+    valuesNotInTemplate(option: EditOption, templates: OptionTemplate[]): EditValue[] {
+        const template = this.templateOf(option, templates);
+        if (!template) return [];
+        const known = new Set(template.values.map((tv) => nameKey(tv.value)));
+        return option.values.filter((v) => v.value.trim() && !known.has(nameKey(v.value)));
+    }
+
+    // The palette: a click chooses a template value or removes it again
+    toggleTemplateValue(option: EditOption, tv: OptionTemplateValue, templates: OptionTemplate[]): void {
+        const chosen = this.chosenValue(option, tv);
+        if (chosen) this.removeValue(option, chosen.uid);
+        else this.addTemplateValues(option, [tv], templates);
+    }
+
+    // Adds template values (with the template's spelling and colour) and keeps the option's values in template
+    // order (XS < S < M …), values outside the template after them in their current order
+    addTemplateValues(option: EditOption, values: OptionTemplateValue[], templates: OptionTemplate[]): void {
+        for (const tv of values) {
+            if (this.chosenValue(option, tv)) continue;
+            option.values.push({ uid: this.nextUid++, value: tv.value, swatchHex: tv.swatchHex ?? swatchFor(tv.value), imageUrl: null });
+        }
+        this.sortByTemplate(option, templates);
+        this.regenerate();
+    }
+
+    // "None": removes the template's values, keeps the admin's own values
+    removeTemplateValues(option: EditOption, templates: OptionTemplate[]): void {
+        const template = this.templateOf(option, templates);
+        if (!template) return;
+        const known = new Set(template.values.map((tv) => nameKey(tv.value)));
+        option.values = option.values.filter((v) => !known.has(nameKey(v.value)));
+        this.regenerate();
+    }
+
+    private sortByTemplate(option: EditOption, templates: OptionTemplate[]): void {
+        const template = this.templateOf(option, templates);
+        if (!template) return;
+        const rank = new Map(template.values.map((tv, i) => [nameKey(tv.value), tv.position * 1000 + i]));
+        const big = Number.MAX_SAFE_INTEGER;
+        option.values = option.values
+            .map((v, i) => ({ v, i }))
+            .sort((a, b) => (rank.get(nameKey(a.v.value)) ?? big) - (rank.get(nameKey(b.v.value)) ?? big) || a.i - b.i)
+            .map((x) => x.v);
+    }
+
+    // Template options the product does not have yet (up to the 3-option limit): "Load from category"
+    missingTemplateOptions(templates: OptionTemplate[]): string[] {
+        const room = Math.max(0, LIMITS.maxOptions - this.options.length);
+        return templates
+            .filter((t) => !this.options.some((o) => optionKey(o.name) === optionKey(t.name)))
+            .map((t) => t.name)
+            .slice(0, room);
+    }
+
+    // Adds the templates' missing options (up to the limit) — with no values unless `selectValues`, so the
+    // variant grid is unchanged until the admin picks values. Never removes anything. Matching names / values
+    // take the template's spelling (as the backend stores them); a display type the admin has not chosen
+    // becomes the template's. Existing rows keep their data (same uids).
+    applyTemplate(templates: OptionTemplate[], selectValues = false): { optionsAdded: string[] } {
+        const optionsAdded: string[] = [];
+        for (const template of [...templates].sort((a, b) => a.position - b.position)) {
+            let option = this.options.find((o) => optionKey(o.name) === optionKey(template.name));
+            if (!option) {
+                if (this.options.length >= LIMITS.maxOptions) continue;
+                option = this.addOption(template.name);
+                optionsAdded.push(template.name);
+            }
+            option.name = template.name;
+            if (!option.displayTypeTouched) {
+                option.displayType = template.displayType;
+                option.displayTypeTouched = true;
+            }
+            for (const tv of template.values) {
+                const existing = this.chosenValue(option, tv);
+                if (existing) existing.value = tv.value;
+            }
+            if (selectValues) this.addTemplateValues(option, template.values, templates);
+        }
+        this.regenerate();
+        return { optionsAdded };
+    }
+
+    // The category "Options" dialog saves the options only (no ids, images or variants)
+    templatePayload(): OptionTemplatesPayload {
+        return {
+            options: this.options.map((o) => ({
+                name: o.name.trim(),
+                displayType: o.displayType,
+                values: o.values.map((v) => ({ value: v.value.trim(), swatchHex: o.displayType === "swatch" ? v.swatchHex : null })),
+            })),
+        };
+    }
+
     private autoDisplayType(option: EditOption): void {
         if (option.displayTypeTouched) return;
         option.displayType = suggestDisplayType(
@@ -192,6 +343,11 @@ export class CatalogEditor {
     // get one (so adding an option does not wipe the grid).
     regenerate(): void {
         const withValues = this.options.filter((o) => o.values.length > 0);
+        if (withValues.length === 0) {
+            // No value yet (e.g. options pre-filled from a template): no combinations, not one empty row
+            this.rows = [];
+            return;
+        }
         const combos = withValues.reduce<number[][]>((acc, o) => acc.flatMap((c) => o.values.map((v) => [...c, v.uid])), [[]]);
         const existing = new Map(this.rows.map((r) => [r.key, r]));
         this.rows = combos.map((uids) => {
@@ -276,6 +432,13 @@ export class CatalogEditor {
     // ── Validation and the request ─────────────────────────────────────────────────────────────
 
     problems(defaults: { supplyPrice: number | null; margin: number | null }): string[] {
+        const problems = this.optionProblems();
+        this.variantProblems(defaults, problems);
+        return [...new Set(problems)];
+    }
+
+    // Rules on the options and values alone (also used for category templates)
+    optionProblems(): string[] {
         const problems: string[] = [];
         if (this.options.length > LIMITS.maxOptions) problems.push(`At most ${LIMITS.maxOptions} options.`);
         const names = new Set<string>();
@@ -283,13 +446,23 @@ export class CatalogEditor {
             const name = o.name.trim();
             if (!name) problems.push("Every option needs a name.");
             else if (name.length > LIMITS.maxNameLength) problems.push(`"${name.slice(0, 20)}…" is too long (max ${LIMITS.maxNameLength}).`);
-            else if (names.has(nameKey(name))) problems.push(`The option "${name}" is used twice.`);
-            names.add(nameKey(name));
+            else if (names.has(optionKey(name))) problems.push(`The option "${name}" is used twice.`);
+            names.add(optionKey(name));
             if (o.values.length === 0) problems.push(`${name || "An option"} needs at least one value.`);
             if (o.values.length > LIMITS.maxValuesPerOption) problems.push(`${name}: at most ${LIMITS.maxValuesPerOption} values.`);
             if (o.values.some((v) => v.value.length > LIMITS.maxNameLength)) problems.push(`${name}: values are at most ${LIMITS.maxNameLength} characters.`);
+            if (o.values.some((v) => !v.value.trim())) problems.push(`${name || "An option"}: a value is empty.`);
+            const seen = new Set<string>();
+            for (const v of o.values.filter((x) => x.value.trim())) {
+                if (seen.has(nameKey(v.value))) problems.push(`${name}: "${v.value.trim()}" is used twice.`);
+                seen.add(nameKey(v.value));
+            }
             if (o.displayType === "swatch" && o.values.some((v) => v.swatchHex && !/^#[0-9a-fA-F]{6}$/.test(v.swatchHex))) problems.push(`${name}: invalid colour.`);
         }
+        return [...new Set(problems)];
+    }
+
+    private variantProblems(defaults: { supplyPrice: number | null; margin: number | null }, problems: string[]): void {
         const included = this.includedRows;
         if (this.hasOptions && included.length === 0) problems.push("Tick at least one combination.");
         if (included.length > LIMITS.maxVariants) problems.push(`At most ${LIMITS.maxVariants} variants (now ${included.length}): untick combinations or remove values.`);
@@ -307,7 +480,6 @@ export class CatalogEditor {
             const price = this.price(r, defaults);
             if (price !== null && price > MAX_PRICE) problems.push(`${label}: the price would be above $99,999,999.99.`);
         }
-        return [...new Set(problems)];
     }
 
     payloadOptions(): ProductSavePayload["options"] {

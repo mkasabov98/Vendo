@@ -15,84 +15,6 @@
     font-size: 0.78rem;
 }
 
-// ── Options ─────────────────────────────────────────────────────
-
-.options-list {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 10px;
-}
-
-.option-card {
-    width: 100%;
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 12px;
-    border: 1px solid var(--p-surface-200);
-    border-radius: var(--p-border-radius-md);
-    background: var(--p-surface-50);
-}
-
-.option-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-
-    .option-name {
-        flex: 1;
-        font-weight: 600;
-    }
-
-    :host ::ng-deep .display-type {
-        width: 170px;
-    }
-}
-
-.value-chips {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-}
-
-.value-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 2px 4px 2px 8px;
-    border: 1px solid var(--p-surface-300);
-    border-radius: var(--p-border-radius-full);
-    background: var(--p-surface-0);
-
-    .value-input {
-        border: none;
-        outline: none;
-        background: transparent;
-        font: inherit;
-        font-size: 0.85rem;
-        font-weight: 600;
-        color: var(--p-surface-800);
-        min-width: 3ch;
-        max-width: 22ch;
-    }
-
-    .swatch-input {
-        width: 20px;
-        height: 20px;
-        padding: 0;
-        border: 1px solid var(--p-surface-300);
-        border-radius: var(--p-border-radius-full);
-        cursor: pointer;
-        overflow: hidden;
-
-        &::-webkit-color-swatch-wrapper { padding: 0; }
-        &::-webkit-color-swatch { border: none; border-radius: var(--p-border-radius-full); }
-    }
-}
-
 .chip-btn {
     display: inline-flex;
     align-items: center;
@@ -108,27 +30,6 @@
     i { font-size: 0.72rem; }
     &:hover { background: var(--p-surface-100); color: var(--p-surface-800); }
     &.has-image { color: var(--p-primary-600); }
-}
-
-.add-values {
-    flex: 1;
-    min-width: 170px;
-    font-size: 0.85rem;
-    padding: 5px 10px;
-}
-
-.value-image-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-
-    label {
-        font-size: 0.78rem;
-        color: var(--p-text-muted-color);
-        white-space: nowrap;
-    }
-
-    input { flex: 1; font-size: 0.85rem; }
 }
 
 // ── Variants ────────────────────────────────────────────────────
@@ -213,6 +114,10 @@
     .c-price.override { color: var(--p-primary-700); font-weight: 600; }
 
     tr.not-sold td { color: var(--p-surface-400); background: var(--p-surface-50); }
+
+    // The variant the admin opened the form for: accent bar + a short flash
+    tr.focused td { background: var(--p-primary-50); animation: focus-flash 1.6s ease-out; }
+    tr.focused td:first-child { box-shadow: inset 3px 0 0 var(--p-primary-500); }
     tr.inactive .c-label { color: var(--p-surface-400); }
     .not-sold-text { font-style: italic; }
     tr.image-row td { border-top: none; padding-top: 0; }
@@ -227,4 +132,9 @@
         font-weight: 700;
         text-transform: uppercase;
     }
+}
+
+@keyframes focus-flash {
+    0%, 35% { background: var(--p-primary-100); }
+    100% { background: var(--p-primary-50); }
 }

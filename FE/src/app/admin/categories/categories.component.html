@@ -23,6 +23,7 @@
                         <th>Status</th>
                         <th>Active Products</th>
                         <th>Total Products</th>
+                        <th pTooltip="Options a new product of the category starts with" tooltipPosition="top">Options</th>
                         <th></th>
                     </tr>
                 </ng-template>
@@ -34,7 +35,34 @@
                         </td>
                         <td>{{ cat.activeProducts }}</td>
                         <td>{{ cat.totalProducts }}</td>
+                        <td class="options-cell">
+                            @for (name of cat.templateOptions; track name) {
+                                <span class="option-tag">{{ name }}</span>
+                            } @empty {
+                                <span class="muted">—</span>
+                            }
+                        </td>
                         <td class="actions-cell">
+                            <p-button
+                                label="Size guide"
+                                [icon]="cat.hasSizeGuide ? 'pi pi-check-circle' : 'pi pi-table'"
+                                severity="secondary"
+                                [text]="true"
+                                size="small"
+                                (onClick)="openSizeGuide(cat)"
+                                [ariaLabel]="'Size guide of ' + cat.categoryName + (cat.hasSizeGuide ? ' (set)' : '')"
+                                [pTooltip]="cat.hasSizeGuide ? 'Has a size guide' : 'No size guide yet'"
+                                tooltipPosition="top"
+                            ></p-button>
+                            <p-button
+                                label="Options"
+                                icon="pi pi-sliders-h"
+                                severity="secondary"
+                                [text]="true"
+                                size="small"
+                                (onClick)="openTemplates(cat)"
+                                [ariaLabel]="'Option templates of ' + cat.categoryName"
+                            ></p-button>
                             @if (cat.isActive) {
                                 <span
                                     [pTooltip]="
@@ -77,7 +105,7 @@
                 </ng-template>
                 <ng-template pTemplate="emptymessage">
                     <tr>
-                        <td colspan="5" class="empty-msg">No categories found.</td>
+                        <td colspan="6" class="empty-msg">No categories found.</td>
                     </tr>
                 </ng-template>
             </p-table>
@@ -214,5 +242,102 @@
     <ng-template pTemplate="footer">
         <p-button label="Cancel" severity="secondary" [outlined]="true" (onClick)="cancelDeactivate()"></p-button>
         <p-button label="Set Inactive" icon="pi pi-ban" severity="danger" [loading]="deactivating" (onClick)="executeDeactivate()"></p-button>
+    </ng-template>
+</p-dialog>
+
+<!-- ── Option templates Dialog (PRODUCT-VARIANTS-PLAN-PART2.md Phase 1) ── -->
+<p-dialog
+    [header]="templatesCategory ? 'Options of ' + templatesCategory.categoryName : 'Options'"
+    [visible]="!!templatesCategory"
+    [closable]="false"
+    [closeOnEscape]="false"
+    [modal]="true"
+    [draggable]="false"
+    [style]="{ width: '720px', maxWidth: '96vw' }"
+    [contentStyle]="{ maxHeight: '70vh' }"
+>
+    <p class="templates-intro">
+        New products in this category start with these options and values (the admin removes what a product does not have).
+        Product options with the same name are saved with this spelling, so the shop's filters group them. Existing products are not changed.
+    </p>
+    @if (loadingTemplates) {
+        <div class="templates-loading"><i class="pi pi-spin pi-spinner"></i> Loading…</div>
+    } @else if (templateEditor) {
+        <app-option-editor [editor]="templateEditor" [allowImages]="false" [commonColours]="false" (changed)="templatesDirty = true" />
+        @if (templateProblems.length > 0) {
+            <ul class="template-problems">
+                @for (problem of templateProblems; track problem) {
+                    <li><i class="pi pi-exclamation-circle"></i> {{ problem }}</li>
+                }
+            </ul>
+        }
+    }
+    <ng-template pTemplate="footer">
+        <p-button label="Cancel" severity="secondary" [outlined]="true" (onClick)="closeTemplates()"></p-button>
+        <p-button
+            label="Save"
+            icon="pi pi-check"
+            [loading]="savingTemplates"
+            [disabled]="loadingTemplates || !templatesDirty || templateProblems.length > 0"
+            (onClick)="saveTemplates()"
+        ></p-button>
+    </ng-template>
+</p-dialog>
+
+<p-dialog header="Discard changes?" [(visible)]="showTemplatesDiscard" [modal]="true" [closable]="false" [style]="{ width: '360px' }">
+    <p>The changes to the options of {{ templatesCategory?.categoryName }} will be lost.</p>
+    <ng-template pTemplate="footer">
+        <p-button label="Keep Editing" severity="secondary" [text]="true" (onClick)="showTemplatesDiscard = false"></p-button>
+        <p-button label="Discard" severity="danger" (onClick)="closeTemplates(true)"></p-button>
+    </ng-template>
+</p-dialog>
+
+<!-- ── Size guide Dialog (PRODUCT-VARIANTS-PLAN-PART2.md Phase 3) ── -->
+<p-dialog
+    [header]="guideCategory ? 'Size guide of ' + guideCategory.categoryName : 'Size guide'"
+    [visible]="!!guideCategory"
+    [closable]="false"
+    [closeOnEscape]="false"
+    [modal]="true"
+    [draggable]="false"
+    [style]="{ width: '760px', maxWidth: '96vw' }"
+    [contentStyle]="{ maxHeight: '72vh' }"
+>
+    <p class="templates-intro">
+        Shown from the "Size guide" link next to the Size option on the product page of every product in this category,
+        unless the product has its own guide.
+    </p>
+    @if (loadingGuide) {
+        <div class="templates-loading"><i class="pi pi-spin pi-spinner"></i> Loading…</div>
+    } @else if (guideEdit) {
+        <app-size-guide-editor [guide]="guideEdit" (changed)="guideDirty = true" />
+        @if (guideProblemList.length > 0) {
+            <ul class="template-problems">
+                @for (problem of guideProblemList; track problem) {
+                    <li><i class="pi pi-exclamation-circle"></i> {{ problem }}</li>
+                }
+            </ul>
+        }
+    } @else {
+        <div class="guide-empty">
+            <p>This category has no size guide.</p>
+            <p-button label="Create a size guide" icon="pi pi-plus" (onClick)="startGuide()"></p-button>
+        </div>
+    }
+    <ng-template pTemplate="footer">
+        @if (guideSaved) {
+            <p-button label="Remove guide" icon="pi pi-trash" severity="danger" [text]="true" [disabled]="savingGuide" (onClick)="removeGuide()"></p-button>
+            <span class="footer-spacer"></span>
+        }
+        <p-button label="Cancel" severity="secondary" [outlined]="true" (onClick)="closeSizeGuide()"></p-button>
+        <p-button label="Save" icon="pi pi-check" [loading]="savingGuide" [disabled]="!guideEdit || !guideDirty || guideProblemList.length > 0" (onClick)="saveGuide()"></p-button>
+    </ng-template>
+</p-dialog>
+
+<p-dialog header="Discard changes?" [(visible)]="showGuideDiscard" [modal]="true" [closable]="false" [style]="{ width: '360px' }">
+    <p>The changes to the size guide of {{ guideCategory?.categoryName }} will be lost.</p>
+    <ng-template pTemplate="footer">
+        <p-button label="Keep Editing" severity="secondary" [text]="true" (onClick)="showGuideDiscard = false"></p-button>
+        <p-button label="Discard" severity="danger" (onClick)="closeSizeGuide(true)"></p-button>
     </ng-template>
 </p-dialog>

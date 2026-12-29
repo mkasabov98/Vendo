@@ -17,6 +17,8 @@ import { ProductOption } from "./productOption.model";
 import { ProductOptionValue } from "./productOptionValue.model";
 import { ProductVariant } from "./productVariant.model";
 import { ProductVariantValue } from "./productVariantValue.model";
+import { CategoryOptionTemplate } from "./categoryOptionTemplate.model";
+import { CategoryOptionTemplateValue } from "./categoryOptionTemplateValue.model";
 
 void Product;
 void User;
@@ -36,6 +38,8 @@ void ProductOption;
 void ProductOptionValue;
 void ProductVariant;
 void ProductVariantValue;
+void CategoryOptionTemplate;
+void CategoryOptionTemplateValue;
 
 CartProduct.belongsTo(Cart, { foreignKey: "cartId", onUpdate: "CASCADE" });
 Cart.hasMany(CartProduct, { foreignKey: "cartId", onDelete: "CASCADE" });
@@ -129,3 +133,11 @@ ProductVariant.hasMany(CartProduct, { foreignKey: "variantId", onDelete: "RESTRI
 
 OrderProduct.belongsTo(ProductVariant, { foreignKey: "variantId", as: "Variant", onDelete: "RESTRICT" });
 ProductVariant.hasMany(OrderProduct, { foreignKey: "variantId", onDelete: "RESTRICT" });
+
+// Category option templates (PRODUCT-VARIANTS-PLAN-PART2.md Phase 1): belong to the category, removed with it.
+// Products copy them, so nothing else references a template.
+ProductCategory.hasMany(CategoryOptionTemplate, { foreignKey: "categoryId", as: "optionTemplates", onDelete: "CASCADE" });
+CategoryOptionTemplate.belongsTo(ProductCategory, { foreignKey: "categoryId", onDelete: "CASCADE" });
+
+CategoryOptionTemplate.hasMany(CategoryOptionTemplateValue, { foreignKey: "templateId", as: "values", onDelete: "CASCADE" });
+CategoryOptionTemplateValue.belongsTo(CategoryOptionTemplate, { foreignKey: "templateId", as: "template", onDelete: "CASCADE" });

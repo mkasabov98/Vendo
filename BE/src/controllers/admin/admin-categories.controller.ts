@@ -5,6 +5,8 @@ import { ProductCategory } from "../../models/category.model";
 import { QueryTypes } from "sequelize";
 import sequelize from "../../config/database";
 import { getStartDate } from "./admin.utils";
+import { NotFoundError } from "../../errors/AppError";
+import { loadCategoryTemplates, replaceCategoryTemplates } from "../../services/catalog/templates";
 
 // GET /app/admin/categories
 export const getCategories = async (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -12,7 +14,10 @@ export const getCategories = async (req: AuthRequest, res: Response, next: NextF
         const rows: any[] = await sequelize.query(
             `SELECT pc.id, pc.categoryName, pc.isActive,
                     COUNT(p.id) AS totalProducts,
-                    SUM(CASE WHEN p.isActive = 1 THEN 1 ELSE 0 END) AS activeProducts
+                    SUM(CASE WHEN p.isActive = 1 THEN 1 ELSE 0 END) AS activeProducts,
+                    (SELECT GROUP_CONCAT(t.name ORDER BY t.position, t.id SEPARATOR '\n')
+                       FROM CategoryOptionTemplates t WHERE t.categoryId = pc.id) AS templateOptions,
+                    MAX(pc.sizeGuide IS NOT NULL) AS hasSizeGuide
              FROM ProductCategories pc
              LEFT JOIN Products p ON p.productCategoryId = pc.id
              GROUP BY pc.id, pc.categoryName, pc.isActive
@@ -26,6 +31,9 @@ export const getCategories = async (req: AuthRequest, res: Response, next: NextF
             isActive: r.isActive === 1 || r.isActive === true,
             totalProducts: parseInt(r.totalProducts, 10) || 0,
             activeProducts: parseInt(r.activeProducts, 10) || 0,
+            // Names of the category's option templates, e.g. ["Color", "Size"]
+            templateOptions: r.templateOptions ? String(r.templateOptions).split("\n") : [],
+            hasSizeGuide: Number(r.hasSizeGuide) === 1,
         }));
 
         res.json(result);
@@ -52,6 +60,53 @@ export const createCategory = async (req: AuthRequest, res: Response, next: Next
         const newCategory = await ProductCategory.create({ categoryName: name, isActive: false });
 
         res.status(201).json(newCategory);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// GET /app/admin/categories/:id/option-templates → { options: [{ name, displayType, position, values: [{ value, swatchHex, position }] }] }
+// Also used by the product form to pre-fill a new product's options (PRODUCT-VARIANTS-PLAN-PART2.md Phase 1).
+export const getOptionTemplates = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const categoryId = Number(req.params.id);
+        if (!(await ProductCategory.findByPk(categoryId, { attributes: ["id"] }))) throw new NotFoundError("Category not found");
+        res.json({ options: await loadCategoryTemplates(categoryId) });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// PUT /app/admin/categories/:id/option-templates — body { options }: replaces the whole list.
+// Existing products are not changed (templates are copied into products).
+export const putOptionTemplates = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        res.json({ options: await replaceCategoryTemplates(Number(req.params.id), req.body) });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// GET /app/admin/categories/:id/size-guide → { sizeGuide } (null = none). Also used by the product form to show
+// which guide a product without its own uses (PRODUCT-VARIANTS-PLAN-PART2.md Phase 3).
+export const getSizeGuide = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const category = await ProductCategory.findByPk(Number(req.params.id), { attributes: ["id", "sizeGuide"] });
+        if (!category) throw new NotFoundError("Category not found");
+        res.json({ sizeGuide: category.sizeGuide });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// PUT /app/admin/categories/:id/size-guide — body { sizeGuide } (null removes it). Products with their own
+// guide keep it.
+export const putSizeGuide = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const category = await ProductCategory.findByPk(Number(req.params.id));
+        if (!category) throw new NotFoundError("Category not found");
+        await category.update({ sizeGuide: req.body.sizeGuide });
+        res.json({ sizeGuide: category.sizeGuide });
     } catch (error) {
         next(error);
     }

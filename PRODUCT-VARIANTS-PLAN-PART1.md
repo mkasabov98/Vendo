@@ -450,5 +450,10 @@ the order lines. 211 demo products, 29 with options, 461 variants.
 4. Known, unchanged: seed product ids differ per run (`Product.bulkCreate` with `individualHooks`) — look products up
    by name. There is no `BE/.env` in this workspace; the session ran the backend with a scratch env file.
 
+### Update after session 2
+- Item 1: session 1's work is committed (`8b53ec0` on `BYO-branch`). Item 3: the helmet **keeps the dropdown** (user's
+  decision); per-colour photos are still open. Item 2 (deploy + Stripe payment) is still open — see Part 2's
+  "Open after session 2" and the README's deploy notes.
+
 ### What changes for Part 2
 See **"Changes from session 1"** at the top of `PRODUCT-VARIANTS-PLAN-PART2.md`.

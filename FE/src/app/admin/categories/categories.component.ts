@@ -14,6 +14,11 @@ import { TooltipModule } from "primeng/tooltip";
 import { AdminCategoriesService } from "../services/admin-categories.service";
 import { AdminCategory, CategoryAnalyticsItem, CategoryTopProduct } from "../models/admin-categories.models";
 import { ToastService } from "../../shared/services/toast.service";
+import { CatalogEditor } from "../products/product-form/variant-editor/catalog-editor";
+import { OptionEditorComponent } from "../products/product-form/option-editor/option-editor.component";
+import { SizeGuideEditorComponent } from "../products/product-form/size-guide-editor/size-guide-editor.component";
+import { EditGuide, editGuide, guidePayload, guideProblems, starterGuide } from "../products/product-form/size-guide-editor/size-guide";
+import { forkJoin } from "rxjs";
 
 const PALETTE = ["#3b82f6", "#22c55e", "#f97316", "#8b5cf6", "#ec4899", "#14b8a6", "#f59e0b", "#ef4444", "#6366f1", "#84cc16"];
 
@@ -33,6 +38,8 @@ const PALETTE = ["#3b82f6", "#22c55e", "#f97316", "#8b5cf6", "#ec4899", "#14b8a6
         ChartModule,
         SkeletonModule,
         TooltipModule,
+        OptionEditorComponent,
+        SizeGuideEditorComponent,
     ],
     templateUrl: "./categories.component.html",
     styleUrl: "./categories.component.scss",
@@ -51,6 +58,24 @@ export class CategoriesComponent implements OnInit {
     showConfirmDialog = false;
     categoryToDeactivate: AdminCategory | null = null;
     deactivating = false;
+
+    // ── Option templates dialog ───────────────────────────────────
+    templatesCategory: AdminCategory | null = null;
+    templateEditor: CatalogEditor | null = null;
+    loadingTemplates = false;
+    savingTemplates = false;
+    templatesDirty = false;
+    showTemplatesDiscard = false;
+
+    // ── Size guide dialog ─────────────────────────────────────────
+    guideCategory: AdminCategory | null = null;
+    guideEdit: EditGuide | null = null; // null = the category has none (yet)
+    guideSaved = false; // the category has a saved guide (Remove is offered)
+    private guideSizes: string[] = []; // the Size template's values: rows of a new guide
+    loadingGuide = false;
+    savingGuide = false;
+    guideDirty = false;
+    showGuideDiscard = false;
 
     // ── Analytics ─────────────────────────────────────────────────
     loadingAnalytics = false;
@@ -186,6 +211,142 @@ export class CategoriesComponent implements OnInit {
     cancelDeactivate() {
         this.showConfirmDialog = false;
         this.categoryToDeactivate = null;
+    }
+
+    // ── Option templates ──────────────────────────────────────────
+
+    get templateProblems(): string[] {
+        return this.templateEditor?.optionProblems() ?? [];
+    }
+
+    openTemplates(category: AdminCategory) {
+        this.templatesCategory = category;
+        this.templateEditor = null;
+        this.templatesDirty = false;
+        this.loadingTemplates = true;
+        this.categoriesService
+            .getOptionTemplates(category.id)
+            .pipe(take(1))
+            .subscribe({
+                next: (res) => {
+                    this.templateEditor = CatalogEditor.fromTemplates(res.options, true);
+                    this.loadingTemplates = false;
+                },
+                error: () => {
+                    this.toastService.show("Failed to load the category's options", "error");
+                    this.loadingTemplates = false;
+                    this.templatesCategory = null;
+                },
+            });
+    }
+
+    closeTemplates(discard = false) {
+        if (this.templatesDirty && !discard) {
+            this.showTemplatesDiscard = true;
+            return;
+        }
+        this.showTemplatesDiscard = false;
+        this.templatesCategory = null;
+        this.templateEditor = null;
+    }
+
+    saveTemplates() {
+        if (!this.templatesCategory || !this.templateEditor) return;
+        const category = this.templatesCategory;
+        this.savingTemplates = true;
+        this.categoriesService
+            .saveOptionTemplates(category.id, this.templateEditor.templatePayload())
+            .pipe(take(1))
+            .subscribe({
+                next: (res) => {
+                    this.savingTemplates = false;
+                    this.templatesDirty = false;
+                    this.templatesCategory = null;
+                    this.templateEditor = null;
+                    category.templateOptions = res.options.map((o) => o.name);
+                    this.toastService.show(`Options of ${category.categoryName} saved`, "success");
+                },
+                error: (err) => {
+                    this.savingTemplates = false;
+                    this.toastService.show(err?.error?.message ?? "Failed to save the options", "error");
+                },
+            });
+    }
+
+    // ── Size guide ────────────────────────────────────────────────
+
+    get guideProblemList(): string[] {
+        return this.guideEdit ? guideProblems(this.guideEdit) : [];
+    }
+
+    openSizeGuide(category: AdminCategory) {
+        this.guideCategory = category;
+        this.guideEdit = null;
+        this.guideSaved = false;
+        this.guideDirty = false;
+        this.loadingGuide = true;
+        forkJoin([this.categoriesService.getSizeGuide(category.id), this.categoriesService.getOptionTemplates(category.id)])
+            .pipe(take(1))
+            .subscribe({
+                next: ([guide, templates]) => {
+                    this.guideSaved = !!guide.sizeGuide;
+                    this.guideEdit = guide.sizeGuide ? editGuide(guide.sizeGuide) : null;
+                    const size = templates.options.find((o) => o.name.trim().toLowerCase() === "size");
+                    this.guideSizes = size ? size.values.map((v) => v.value) : [];
+                    this.loadingGuide = false;
+                },
+                error: () => {
+                    this.toastService.show("Failed to load the size guide", "error");
+                    this.loadingGuide = false;
+                    this.guideCategory = null;
+                },
+            });
+    }
+
+    startGuide() {
+        this.guideEdit = starterGuide(this.guideSizes);
+        this.guideDirty = true;
+    }
+
+    closeSizeGuide(discard = false) {
+        if (this.guideDirty && !discard) {
+            this.showGuideDiscard = true;
+            return;
+        }
+        this.showGuideDiscard = false;
+        this.guideCategory = null;
+        this.guideEdit = null;
+    }
+
+    saveGuide() {
+        if (this.guideEdit) this.storeGuide(guidePayload(this.guideEdit), "saved");
+    }
+
+    removeGuide() {
+        this.storeGuide(null, "removed");
+    }
+
+    private storeGuide(guide: ReturnType<typeof guidePayload> | null, done: string) {
+        const category = this.guideCategory;
+        if (!category) return;
+        this.savingGuide = true;
+        this.categoriesService
+            .saveSizeGuide(category.id, guide)
+            .pipe(take(1))
+            .subscribe({
+                next: (res) => {
+                    this.savingGuide = false;
+                    this.guideDirty = false;
+                    category.hasSizeGuide = !!res.sizeGuide;
+                    this.guideCategory = null;
+                    this.guideEdit = null;
+                    this.toastService.show(`Size guide of ${category.categoryName} ${done}`, "success");
+                },
+                error: (err) => {
+                    this.savingGuide = false;
+                    this.toastService.show(err?.error?.message ?? "Failed to save the size guide", "error");
+                },
+            });
     }
 
     // ── Analytics ─────────────────────────────────────────────────

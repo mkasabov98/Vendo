@@ -121,6 +121,7 @@ export class NavigationBarComponent implements OnInit, OnDestroy {
             categories: [],
             sortBy: undefined,
             searchString: "",
+            options: {},
         });
         this.router.navigate(['/vendo']);
     }

@@ -25,74 +25,81 @@
         </div>
     } @else if (product) {
 
-        <!-- ── Breadcrumb ─────────────────────────────────────────── -->
+        <!-- ── Breadcrumb (the category link is the only category element) ── -->
         <p-breadcrumb [model]="breadcrumbItems" [home]="breadcrumbHome" styleClass="product-breadcrumb" />
 
-        <!-- ── Hero ──────────────────────────────────────────────── -->
+        <!-- ── Hero: image | details ──────────────────────────────── -->
         <div class="hero">
 
-            <!-- Image -->
-            <div class="hero-image-col">
-                <p-image
-                    [src]="displayImage"
-                    [alt]="product.name"
-                    [preview]="true"
-                    styleClass="hero-image"
-                    (onError)="onImageError($event)"
-                />
-                @if (currentStock === 0) {
-                    <span class="stock-badge out-of-stock">{{ selectedVariant && product.hasOptions ? 'Sold out' : 'Out of stock' }}</span>
-                } @else if (currentStock < 10) {
-                    <span class="stock-badge low-stock">Only {{ currentStock }} left</span>
+            <!-- Image: square frame; thumbnails when colours have their own photos -->
+            <div class="hero-media">
+                <div class="image-frame">
+                    <p-image
+                        [src]="displayImage"
+                        [alt]="product.name"
+                        [preview]="true"
+                        styleClass="hero-image"
+                        (onImageError)="onImageError($event)"
+                    />
+                </div>
+                @if (gallery.length > 0) {
+                    <div class="thumbs" role="list" aria-label="Product images">
+                        @for (item of gallery; track item.url) {
+                            <button
+                                type="button"
+                                role="listitem"
+                                class="thumb"
+                                [class.active]="displayImage === item.url"
+                                [attr.aria-label]="'Show ' + item.label"
+                                (click)="pickImage(item)"
+                            >
+                                <img [src]="item.url" alt="" (error)="onImageError($event)" />
+                            </button>
+                        }
+                    </div>
                 }
             </div>
 
             <!-- Details -->
-            <div class="hero-details-col">
-                <span class="category-chip" (click)="navigateToCategory()">{{ product.ProductCategory.categoryName }}</span>
-
+            <div class="hero-details">
                 <h1 class="product-title">{{ product.name }}</h1>
 
-                <div class="rating-row">
-                    <p-rating [ngModel]="product.starReview ?? 0" [readonly]="true"  />
-                    <span class="review-count-text">
-                        @if (product.reviewsCount > 0) {
-                            {{ product.starReview | number: '1.1-1' }} &middot; {{ product.reviewsCount }} review{{ product.reviewsCount !== 1 ? 's' : '' }}
-                        } @else {
-                            No reviews yet
-                        }
-                    </span>
-                </div>
-
-                <div class="price-row">
-                    <span class="product-price">
-                        @if (displayPrice.from) { <span class="price-from">From</span> }
-                        ${{ displayPrice.amount | number: '1.2-2' }}
-                    </span>
-                    <p-tag [value]="inventoryStatus" [severity]="inventorySeverity" />
-                </div>
-                @if (product.hasOptions) {
-                    <!-- Always there (hidden until a variant is chosen), so choosing does not shift the page -->
-                    <span class="variant-sku" [class.sku-pending]="!selectedVariant?.sku" [attr.aria-hidden]="!selectedVariant?.sku">
-                        SKU: {{ selectedVariant?.sku ?? '—' }}
-                    </span>
+                @if (product.reviewsCount > 0 && product.starReview) {
+                    <button type="button" class="rating-link" (click)="scrollToReviews()">
+                        <i class="pi pi-star-fill"></i>
+                        <strong>{{ product.starReview | number: "1.1-1" }}</strong>
+                        <span>· {{ product.reviewsCount }} review{{ product.reviewsCount !== 1 ? "s" : "" }}</span>
+                    </button>
+                } @else {
+                    <span class="rating-none">No reviews yet</span>
                 }
 
-                <p class="product-description-short">{{ product.description }}</p>
+                <div class="price-block">
+                    <span class="product-price">
+                        @if (displayPrice.from) { <span class="price-from">From</span> }
+                        ${{ displayPrice.amount | number: "1.2-2" }}
+                    </span>
+                    <span class="stock-line" [class]="'stock-line tone-' + stockLine.tone">
+                        <span class="dot"></span>{{ stockLine.text }}
+                    </span>
+                </div>
 
                 <!-- Options: one picker per option (buttons, colour swatches or a dropdown) -->
                 @if (product.options.length > 0) {
                     <div class="option-pickers">
                         @for (option of product.options; track option.id) {
-                            <div class="option-group">
+                            <div class="option-group" [id]="'option-' + option.id" [class.attention]="attentionOptionId === option.id">
                                 <div class="option-label">
-                                    <span class="option-name">{{ option.name }}</span>
-                                    @if (chosenValue(option); as chosen) {
-                                        <span class="option-chosen">{{ chosen }}</span>
+                                    <span class="option-name"
+                                        >{{ option.name }}@if (shownValue(option); as shown) {<span class="option-chosen">: {{ shown }}</span>}</span
+                                    >
+                                    @if (product.sizeGuide && isSizeOption(option)) {
+                                        <span class="sep">·</span>
+                                        <button type="button" class="size-guide-link" (click)="sizeGuideOpen = true">Size guide</button>
                                     }
                                 </div>
 
-                                @if (option.displayType === 'dropdown') {
+                                @if (option.displayType === "dropdown") {
                                     <p-select
                                         [options]="dropdownItems[option.id]"
                                         optionLabel="label"
@@ -107,7 +114,7 @@
                                     <div class="option-values" role="radiogroup" [attr.aria-label]="option.name">
                                         @for (value of option.values; track value.id) {
                                             @let state = valueStateOf(option.id, value.id);
-                                            @let swatch = option.displayType === 'swatch';
+                                            @let swatch = option.displayType === "swatch";
                                             <button
                                                 type="button"
                                                 role="radio"
@@ -118,8 +125,8 @@
                                                 [disabled]="state === 'unavailable'"
                                                 [attr.aria-checked]="selection[option.id] === value.id"
                                                 [attr.aria-label]="value.value + (state === 'soldOut' ? ' (sold out)' : '')"
-                                                [pTooltip]="swatch ? value.value + (state === 'soldOut' ? ' · sold out' : '') : (state === 'soldOut' ? 'Sold out' : '')"
-                                                tooltipPosition="top"
+                                                (mouseenter)="previewValue[option.id] = value.value"
+                                                (mouseleave)="previewValue[option.id] = null"
                                                 (click)="selectValue(option.id, value.id)"
                                             >
                                                 @if (swatch) {
@@ -131,19 +138,16 @@
                                         }
                                     </div>
                                 }
+                                @if (attentionOptionId === option.id) {
+                                    <span class="attention-text" role="alert">Please choose a {{ option.name.toLowerCase() }}</span>
+                                }
                             </div>
                         }
                     </div>
                 }
 
                 @if (loggedUser.role !== UserRoles.Admin) {
-                    @if (selectedVariant && quantity >= selectedVariant.stock && selectedVariant.stock > 0) {
-                        <div class="stock-limit-notice">
-                            <i class="pi pi-info-circle"></i>
-                            <span>Maximum available quantity reached</span>
-                        </div>
-                    }
-                    <div class="add-to-cart-row">
+                    <div class="add-to-cart-row" #addRow>
                         <p-inputnumber
                             [(ngModel)]="quantity"
                             [min]="1"
@@ -154,187 +158,64 @@
                             decrementButtonIcon="pi pi-minus"
                             incrementButtonIcon="pi pi-plus"
                             styleClass="qty-input"
+                            ariaLabel="Quantity"
                         />
-                        <p-button
-                            [label]="addToCartLabel"
-                            icon="pi pi-cart-plus"
-                            [disabled]="!canAddToCart"
-                            (onClick)="addToCart()"
-                            styleClass="add-cart-btn"
-                        />
+                        <p-button [label]="addToCartLabel" icon="pi pi-cart-plus" [disabled]="addDisabled" (onClick)="onAddClick()" styleClass="add-cart-btn" />
                     </div>
+                    @if (selectedVariant && quantity >= selectedVariant.stock && selectedVariant.stock > 0) {
+                        <span class="stock-limit-notice"><i class="pi pi-info-circle"></i> That's all we have{{ product.hasOptions && selectedVariant.label ? " in " + selectedVariant.label : "" }}.</span>
+                    }
                 }
+
+                <div class="description">
+                    <h2 class="section-label">Description</h2>
+                    <p class="description-text">{{ product.description }}</p>
+                </div>
+
             </div>
         </div>
 
-        <!-- ── Tabs ───────────────────────────────────────────────── -->
-        <p-tabs [value]="activeTab">
-            <p-tablist>
-                <p-tab value="description">
-                    <i class="pi pi-align-left"></i>
-                    Description
-                </p-tab>
-                <p-tab value="reviews">
-                    <i class="pi pi-star"></i>
-                    Reviews @if (product.reviewsCount > 0) { ({{ product.reviewsCount }}) }
-                </p-tab>
-            </p-tablist>
+        <!-- ── Reviews (a section, not a tab) ──────────────────────── -->
+        <section class="reviews-section" id="reviews" aria-labelledby="reviews-title">
+            <h2 class="section-title" id="reviews-title">
+                Reviews
+                @if (product.reviewsCount > 0) { <span class="count">{{ product.reviewsCount }}</span> }
+            </h2>
+            <app-product-reviews #reviewsCmp [product]="product" [loggedUser]="loggedUser" />
+        </section>
 
-            <p-tabpanels>
+        <!-- ── More from the category ─────────────────────────────── -->
+        @if (related.length > 0) {
+            <section class="related-section" aria-labelledby="related-title">
+                <div class="related-head">
+                    <h2 class="section-title" id="related-title">More from {{ product.ProductCategory.categoryName }}</h2>
+                    <button type="button" class="see-all" (click)="navigateToCategory()">See all <i class="pi pi-arrow-right"></i></button>
+                </div>
+                <div class="related-grid">
+                    @for (p of related; track p.id) {
+                        <app-product-card [product]="p" />
+                    }
+                </div>
+            </section>
+        }
 
-                <!-- Description tab -->
-                <p-tabpanel value="description">
-                    <div class="description-panel">
-                        <p class="description-text">{{ product.description }}</p>
-                    </div>
-                </p-tabpanel>
-
-                <!-- Reviews tab -->
-                <p-tabpanel value="reviews">
-                    <div class="reviews-panel">
-
-                        @if (loadingReviews) {
-                            <div class="reviews-skeleton">
-                                @for (i of [1, 2, 3]; track i) {
-                                    <p-skeleton height="96px" borderRadius="12px" />
-                                }
-                            </div>
-                        } @else if (reviewsError) {
-                            <app-load-error title="We couldn't load the reviews" [detail]="reviewsError" (retry)="retry()" />
-                        } @else {
-
-                            <!-- Rating overview card -->
-                            @if (reviews.length > 0) {
-                                <div class="rating-overview">
-                                    <div class="rating-score-col">
-                                        <span class="score-big">{{ product.starReview | number: '1.1-1' }}</span>
-                                        <p-rating [ngModel]="product.starReview ?? 0" [readonly]="true"  />
-                                        <span class="score-sub">{{ product.reviewsCount }} review{{ product.reviewsCount !== 1 ? 's' : '' }}</span>
-                                    </div>
-                                    <p-divider layout="vertical" />
-                                    <div class="rating-bars-col">
-                                        @for (bar of ratingBreakdown; track bar.stars) {
-                                            <div class="bar-row">
-                                                <span class="bar-label">{{ bar.stars }} <i class="pi pi-star-fill"></i></span>
-                                                <p-progressbar [value]="bar.percentage" styleClass="rating-bar" [showValue]="false" />
-                                                <span class="bar-count">{{ bar.count }}</span>
-                                            </div>
-                                        }
-                                    </div>
-                                </div>
-                                <p-divider />
-                            }
-
-                            <!-- Review list -->
-                            @if (reviews.length === 0) {
-                                <div class="empty-reviews">
-                                    <i class="pi pi-star"></i>
-                                    <p>No reviews yet</p>
-                                    <span>Be the first to review this product!</span>
-                                </div>
-                            } @else {
-                                <div class="review-list">
-                                    @for (review of reviews; track review.id) {
-                                        <div class="review-item" [class.own-review]="review.isOwn">
-                                            <div class="review-header">
-                                                <p-avatar
-                                                    [label]="review.author.charAt(0).toUpperCase()"
-                                                    shape="circle"
-                                                    styleClass="review-avatar"
-                                                />
-                                                <div class="reviewer-info">
-                                                    <span class="reviewer-name">
-                                                        {{ review.author }}
-                                                        @if (review.isOwn) {
-                                                            <span class="own-badge">You</span>
-                                                        }
-                                                    </span>
-                                                    <span class="review-date">{{ review.createdAt | date: 'MMM d, y' }}</span>
-                                                </div>
-                                                <p-rating [ngModel]="review.starReview" [readonly]="true"  styleClass="review-stars" />
-                                            </div>
-                                            @if (review.review) {
-                                                <p class="review-text">{{ review.review }}</p>
-                                            }
-                                            @if (review.isOwn && !editingReview) {
-                                                <p-button
-                                                    label="Edit Review"
-                                                    icon="pi pi-pencil"
-                                                    size="small"
-                                                    severity="secondary"
-                                                    [text]="true"
-                                                    (onClick)="editingReview = true"
-                                                    styleClass="edit-review-btn"
-                                                />
-                                            }
-                                        </div>
-                                    }
-                                </div>
-                            }
-
-                            <!-- Write / Edit review form -->
-                            @if (canReview && (!hasReviewed || editingReview)) {
-                                <div class="review-form-section">
-                                    <p-divider />
-                                    <h3 class="form-title">{{ hasReviewed ? 'Edit Your Review' : 'Write a Review' }}</h3>
-                                    <form [formGroup]="reviewForm" (ngSubmit)="submitReview()" class="review-form">
-                                        <div class="form-rating-row">
-                                            <label class="form-label">Your Rating</label>
-                                            <p-rating formControlName="starReview"  />
-                                        </div>
-                                        <p-floatlabel>
-                                            <textarea
-                                                id="reviewText"
-                                                pTextarea
-                                                formControlName="reviewText"
-                                                rows="4"
-                                                class="review-textarea"
-                                            ></textarea>
-                                            <label for="reviewText">Share your experience (optional)</label>
-                                        </p-floatlabel>
-                                        <div class="form-actions">
-                                            @if (editingReview) {
-                                                <p-button
-                                                    label="Cancel"
-                                                    severity="secondary"
-                                                    [outlined]="true"
-                                                    (onClick)="editingReview = false"
-                                                    type="button"
-                                                />
-                                            }
-                                            <p-button
-                                                type="submit"
-                                                [label]="hasReviewed ? 'Update Review' : 'Submit Review'"
-                                                icon="pi pi-check"
-                                                [loading]="submittingReview"
-                                                [disabled]="reviewForm.invalid"
-                                            />
-                                        </div>
-                                    </form>
-                                </div>
-
-                            <!-- Not eligible: purchased but not delivered, or not purchased -->
-                            } @else if (canReview === false && loggedUser.id !== NO_USER.id) {
-                                <div class="review-cta">
-                                    <i class="pi pi-info-circle"></i>
-                                    <span>Purchase and receive this product to leave a review.</span>
-                                </div>
-
-                            <!-- Not logged in -->
-                            } @else if (canReview === null && loggedUser.id === NO_USER.id) {
-                                <div class="review-cta">
-                                    <i class="pi pi-info-circle"></i>
-                                    <span>Log in and purchase this product to leave a review.</span>
-                                </div>
-                            }
-
-                        }
-                    </div>
-                </p-tabpanel>
-
-            </p-tabpanels>
-        </p-tabs>
+        <!-- ── Phones: add to cart stays at hand once the main button scrolled away ── -->
+        @if (loggedUser.role !== UserRoles.Admin) {
+            <div class="sticky-bar" [class.visible]="showStickyBar" [attr.aria-hidden]="!showStickyBar">
+                <div class="sticky-price">
+                    <span class="sticky-name">{{ product.name }}</span>
+                    <strong>
+                        @if (displayPrice.from) { <span class="price-from">From</span> }
+                        ${{ displayPrice.amount | number: "1.2-2" }}
+                    </strong>
+                </div>
+                <p-button [label]="addToCartLabel" icon="pi pi-cart-plus" [disabled]="addDisabled" (onClick)="onAddClick()" [tabindex]="showStickyBar ? 0 : -1" styleClass="sticky-btn" />
+            </div>
+        }
 
     }
 
 </div>
+
+<!-- Size guide (PART2 Phase 3): the product's own table, else its category's -->
+<app-size-guide-dialog [(visible)]="sizeGuideOpen" [guide]="product?.sizeGuide ?? null" [chosenSize]="chosenSize" />

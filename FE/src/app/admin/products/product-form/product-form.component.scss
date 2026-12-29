@@ -195,3 +195,20 @@
     th { text-align: left; font-size: 0.75rem; color: var(--p-text-muted-color); padding: 4px; }
     td { padding: 4px; border-top: 1px solid var(--p-surface-100); }
 }
+
+// Category template has options / values this product does not have (PART2 Phase 1)
+.template-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    background: var(--p-surface-50);
+    border: 1px solid var(--p-surface-200);
+    border-radius: var(--p-border-radius-md);
+    color: var(--p-surface-700);
+    font-size: 0.8rem;
+    line-height: 1.5;
+
+    i { color: var(--p-primary-600); }
+    span { flex: 1; }
+}

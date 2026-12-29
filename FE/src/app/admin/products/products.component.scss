@@ -305,3 +305,63 @@
     color: var(--p-text-muted-color);
     margin-right: 2px;
 }
+
+// ── Variants (PART2 Phase 4) ───────────────────────────────────
+
+.stock-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+}
+
+.sold-out-note {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--p-red-600);
+}
+
+.variants-row > td {
+    background: var(--p-surface-50);
+    padding: 8px 16px 12px 6rem !important;
+}
+
+.variants-state {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    color: var(--p-text-muted-color);
+    font-size: 0.85rem;
+}
+
+.variants-table {
+    width: auto;
+    min-width: 520px;
+    border-collapse: collapse;
+    font-size: 0.83rem;
+
+    th {
+        text-align: left;
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: var(--p-surface-500);
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        padding: 4px 14px 6px 0;
+    }
+
+    td {
+        padding: 5px 14px 5px 0;
+        border-top: 1px solid var(--p-surface-200);
+    }
+
+    tr.variant-subrow { cursor: pointer; }
+    tr.variant-subrow:hover td { background: var(--p-surface-100); }
+    tr.variant-subrow:focus-visible { outline: 2px solid var(--p-primary-400); outline-offset: -2px; }
+    .c-edit { padding-right: 0; text-align: right; }
+
+    .variant-label { font-weight: 600; color: var(--p-surface-800); white-space: nowrap; }
+    .sku { font-family: ui-monospace, monospace; font-size: 0.78rem; color: var(--p-surface-600); }
+    .numeric { text-align: right; }
+    tr.inactive-row td { color: var(--p-surface-400); }
+}

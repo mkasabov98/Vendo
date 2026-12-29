@@ -19,7 +19,7 @@ import { UserRoles } from "./enums/user-enums.enum";
 import { OrderStatuses } from "./enums/order-enums.enum";
 import { QueryTypes } from "sequelize";
 import { assertSeedAllowed } from "./seed-guard";
-import { seedVariants, variantPicker } from "./seed-variants";
+import { seedCategoryTemplates, seedSizeGuides, seedVariants, variantPicker } from "./seed-variants";
 
 const fp = (supplyPrice: number, margin: number) => supplyPrice + supplyPrice * (margin / 100);
 
@@ -2521,6 +2521,10 @@ async function seed() {
     // Every product gets variants; Products.finalPrice / maxPrice / stock / hasOptions are recomputed from them.
     const variantSummary = await seedVariants(products);
     console.log(`Variants seeded: ${variantSummary.variants} (${variantSummary.withOptions} products with options).`);
+    const templateSummary = await seedCategoryTemplates();
+    console.log(`Option templates seeded: ${templateSummary.templates} in ${templateSummary.categories} categories.`);
+    const guideSummary = await seedSizeGuides();
+    console.log(`Size guides seeded: ${guideSummary.categories} categories, ${guideSummary.products} products with their own.`);
     // Order and cart lines below are written by product; this adds the variant and the checkout snapshots
     const lines = await variantPicker();
 

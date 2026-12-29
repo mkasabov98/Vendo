@@ -2,6 +2,7 @@ import { Component, OnDestroy, OnInit } from "@angular/core";
 import { CommonModule } from "@angular/common";
 import { ProductCardComponent } from "../product-card/product-card.component";
 import { SideNavComponent } from "../side-nav/side-nav.component";
+import { FilterBarComponent } from "../filter-bar/filter-bar.component";
 import { ProductsService } from "../services/products.service";
 import { Subject, take, takeUntil } from "rxjs";
 import {
@@ -20,7 +21,7 @@ import { failureText } from "../../shared/errors/failure";
 
 @Component({
     selector: "app-home-page",
-    imports: [CommonModule, ProductCardComponent, SideNavComponent, SkeletonModule, PaginatorModule, PromoBannerComponent, LoadErrorComponent],
+    imports: [CommonModule, ProductCardComponent, SideNavComponent, FilterBarComponent, SkeletonModule, PaginatorModule, PromoBannerComponent, LoadErrorComponent],
     templateUrl: "./home-page.component.html",
     styleUrl: "./home-page.component.scss",
     standalone: true,
@@ -44,20 +45,19 @@ export class HomePage implements OnInit, OnDestroy {
     public loadError: string | null = null;
     private latestRequest = 0;
     public paginationParams = { ...this.defaultPaginatorParams };
-    public currentFilters: filtersSubject = { categories: [], sortBy: undefined, searchString: "" };
+    public currentFilters: filtersSubject = { categories: [], sortBy: undefined, searchString: "", options: {} };
     public productCategories: productCategory[] = [];
     public skeletonItems = Array(16).fill(null);
     public mobileFiltersOpen = false;
 
     get activeFilterCount(): number {
-        return this.currentFilters.categories.length + (this.currentFilters.sortBy ? 1 : 0);
+        return this.currentFilters.categories.length + (this.currentFilters.sortBy ? 1 : 0) + this.selectedOptionValues.length;
     }
 
-    private sortLabelMap: Record<string, string> = {
-        [sortByOptions.ASC]: "Price ↑",
-        [sortByOptions.DESC]: "Price ↓",
-        [sortByOptions.REVIEW]: "Top Rated",
-    };
+    // The selected option filters as chips: "Size: M"
+    get selectedOptionValues(): { name: string; value: string }[] {
+        return Object.entries(this.currentFilters.options).flatMap(([name, values]) => values.map((value) => ({ name, value })));
+    }
 
     constructor(
         private productsService: ProductsService,
@@ -75,6 +75,7 @@ export class HomePage implements OnInit, OnDestroy {
                 categories: res.categories,
                 sortBy: res.sortBy,
                 searchString: res.searchString,
+                options: ProductsService.selectionParam(res.options),
                 pageNumber: 0,
                 itemsPerPage: this.paginationParams.rows,
             };
@@ -130,10 +131,6 @@ export class HomePage implements OnInit, OnDestroy {
         return this.productCategories.find((c) => c.id === id)?.categoryName ?? "";
     }
 
-    getSortLabel(sort: sortByOptions): string {
-        return this.sortLabelMap[sort] ?? "";
-    }
-
     removeCategory(id: number) {
         const current = this.productsService.filtersSubject.getValue();
         this.productsService.filtersSubject.next({
@@ -142,17 +139,17 @@ export class HomePage implements OnInit, OnDestroy {
         });
     }
 
-    removeSort() {
+    removeOptionValue(name: string, value: string) {
         const current = this.productsService.filtersSubject.getValue();
-        this.productsService.filtersSubject.next({ ...current, sortBy: undefined });
+        const values = (current.options[name] ?? []).filter((v) => v !== value);
+        const options = { ...current.options, [name]: values };
+        if (values.length === 0) delete options[name];
+        this.productsService.filtersSubject.next({ ...current, options });
     }
 
+    // The filters are kept when the customer leaves the page (e.g. opens a product and comes back);
+    // the logo ("home") and "Clear all filters" reset them
     ngOnDestroy(): void {
         this.destroy$.next();
-        this.productsService.filtersSubject.next({
-            categories: [],
-            sortBy: undefined,
-            searchString: "",
-        });
     }
 }

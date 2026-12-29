@@ -2,6 +2,7 @@ import { Component, OnInit } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { CurrencyPipe, DecimalPipe, NgClass } from "@angular/common";
 import { take } from "rxjs";
+import { Router, RouterLink } from "@angular/router";
 import { ButtonModule } from "primeng/button";
 import { SelectModule } from "primeng/select";
 import { TableModule } from "primeng/table";
@@ -15,7 +16,7 @@ import { ToastService } from "../../shared/services/toast.service";
 @Component({
     selector: "app-dashboard",
     standalone: true,
-    imports: [FormsModule, NgClass, CurrencyPipe, DecimalPipe, ButtonModule, SelectModule, TableModule, SkeletonModule, TagModule],
+    imports: [FormsModule, NgClass, CurrencyPipe, DecimalPipe, RouterLink, ButtonModule, SelectModule, TableModule, SkeletonModule, TagModule],
     templateUrl: "./dashboard.component.html",
     styleUrl: "./dashboard.component.scss",
 })
@@ -55,6 +56,7 @@ export class DashboardComponent implements OnInit {
     };
 
     constructor(
+        private router: Router,
         private dashboardService: DashboardService,
         private adminCategoriesService: AdminCategoriesService,
         private toastService: ToastService,
@@ -122,6 +124,11 @@ export class DashboardComponent implements OnInit {
 
     get hasActiveFilters(): boolean {
         return this.timeframe !== "all" || this.categoryId !== null || this.status !== null;
+    }
+
+    // A low-stock row opens the product form on its product, focused on that variant
+    openProduct(productId: number, variantId: number) {
+        this.router.navigate(["/admin/products"], { queryParams: { edit: productId, variant: variantId } });
     }
 
     stockSeverity(stock: number): "danger" | "warn" | "secondary" {

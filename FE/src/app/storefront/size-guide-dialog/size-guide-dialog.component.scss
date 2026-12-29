@@ -1,0 +1,58 @@
+// ── Size guide (PART2 Phase 3) ─────────────────────────────────
+
+.size-guide-unit {
+    margin: 0 0 10px;
+    font-size: 0.8rem;
+    color: var(--p-text-muted-color);
+}
+
+.size-guide-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--p-surface-200);
+    border-radius: 10px;
+
+    &:focus-visible { outline: 2px solid var(--p-surface-800); }
+}
+
+.size-guide-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.86rem;
+    font-variant-numeric: tabular-nums;
+
+    th, td {
+        padding: 9px 12px;
+        text-align: left;
+        white-space: nowrap;
+        border-bottom: 1px solid var(--p-surface-100);
+    }
+
+    thead th {
+        background: var(--p-surface-50);
+        font-size: 0.74rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--p-surface-600);
+    }
+
+    // The size column stays visible while the table scrolls sideways on phones
+    thead th:first-child, tbody th {
+        position: sticky;
+        left: 0;
+        background: var(--p-surface-0);
+        font-weight: 700;
+    }
+    thead th:first-child { background: var(--p-surface-50); }
+
+    tbody tr:last-child th, tbody tr:last-child td { border-bottom: none; }
+
+    tr.current th, tr.current td { background: var(--p-surface-100); font-weight: 700; }
+}
+
+.size-guide-note {
+    margin: 12px 0 0;
+    font-size: 0.8rem;
+    line-height: 1.5;
+    color: var(--p-text-muted-color);
+}

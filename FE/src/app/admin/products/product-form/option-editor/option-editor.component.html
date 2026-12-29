@@ -1,0 +1,221 @@
+<div class="options-list">
+    @for (option of editor.options; track option.uid; let i = $index) {
+        <div class="option-card">
+            <div class="option-head">
+                <input
+                    pInputText
+                    class="option-name"
+                    [ngModel]="option.name"
+                    (ngModelChange)="renameOption(option, $event)"
+                    [attr.aria-label]="'Option ' + (i + 1) + ' name'"
+                    placeholder="Option name, e.g. Size"
+                    maxlength="50"
+                />
+                <p-select
+                    [options]="displayTypes"
+                    optionLabel="label"
+                    optionValue="value"
+                    [ngModel]="option.displayType"
+                    (ngModelChange)="setDisplayType(option, $event)"
+                    [attr.aria-label]="'How ' + (option.name || 'the option') + ' is shown'"
+                    styleClass="display-type"
+                    pTooltip="How the customer chooses on the product page"
+                    tooltipPosition="top"
+                />
+                @if (option.values.length > 1 && !templateOf(option)) {
+                    <p-button label="Clear" severity="secondary" [text]="true" size="small" (onClick)="clearValues(option)" pTooltip="Remove all values" tooltipPosition="top" />
+                }
+                <p-button icon="pi pi-trash" severity="danger" [text]="true" [rounded]="true" size="small" ariaLabel="Remove option" (onClick)="removeOption(option)" />
+            </div>
+
+            @let tpl = templateOf(option);
+            @if (tpl) {
+                <!-- Template palette: chosen values solid, the others faded; a click switches a value on / off -->
+                <div class="palette" role="group" [attr.aria-label]="option.name + (isCommon(tpl) ? ': common colours' : ' from the ' + (templateSource || 'category') + ' template')">
+                    @for (tv of tpl.values; track tv.value) {
+                        @let value = chosen(option, tv);
+                        @if (value) {
+                            <div class="palette-chip chosen">
+                                @if (option.displayType === "swatch") {
+                                    <input
+                                        type="color"
+                                        class="swatch-input"
+                                        [ngModel]="value.swatchHex ?? swatch(tv)"
+                                        (ngModelChange)="value.swatchHex = $event; touch()"
+                                        [attr.aria-label]="tv.value + ' colour'"
+                                    />
+                                }
+                                <button type="button" class="palette-label" (click)="toggle(option, tv)" [attr.aria-pressed]="true" [attr.aria-label]="tv.value + ' (chosen)'">
+                                    <i class="pi pi-check on"></i><i class="pi pi-times off"></i>{{ tv.value }}
+                                </button>
+                                @if (allowImages && option.displayType === "swatch") {
+                                    <button
+                                        type="button"
+                                        class="chip-btn"
+                                        [class.has-image]="!!value.imageUrl"
+                                        (click)="valueImageOpen[value.uid] = !valueImageOpen[value.uid]"
+                                        [pTooltip]="value.imageUrl ? 'Image set' : 'Image for ' + tv.value + ' (e.g. the photo of this colour)'"
+                                        [attr.aria-label]="'Image for ' + tv.value"
+                                    >
+                                        <i class="pi pi-image"></i>
+                                    </button>
+                                }
+                            </div>
+                        } @else {
+                            <button type="button" class="palette-chip" (click)="toggle(option, tv)" [attr.aria-pressed]="false" [attr.aria-label]="tv.value">
+                                @if (option.displayType === "swatch") {
+                                    <span class="dot" [style.background]="swatch(tv)"></span>
+                                }
+                                {{ tv.value }}
+                            </button>
+                        }
+                    }
+                </div>
+                <div class="value-chips">
+                    @for (value of otherValues(option, tpl); track value.uid) {
+                    <div class="value-chip" [class.off-template]="!isCommon(tpl)">
+                        @if (option.displayType === "swatch") {
+                            <input
+                                type="color"
+                                class="swatch-input"
+                                [ngModel]="value.swatchHex ?? '#9e9e9e'"
+                                (ngModelChange)="value.swatchHex = $event; touch()"
+                                [attr.aria-label]="value.value + ' colour'"
+                            />
+                        }
+                        <input
+                            class="value-input"
+                            [(ngModel)]="value.value"
+                            (ngModelChange)="touch()"
+                            [style.width.ch]="Math.max(3, value.value.length + 1)"
+                            [attr.aria-label]="(option.name || 'Option') + ' value'"
+                            maxlength="50"
+                        />
+                        @if (allowImages && (option.displayType === "swatch" || value.imageUrl)) {
+                            <button
+                                type="button"
+                                class="chip-btn"
+                                [class.has-image]="!!value.imageUrl"
+                                (click)="valueImageOpen[value.uid] = !valueImageOpen[value.uid]"
+                                [pTooltip]="value.imageUrl ? 'Image set' : 'Image for ' + value.value + ' (e.g. the photo of this colour)'"
+                                [attr.aria-label]="'Image for ' + value.value"
+                            >
+                                <i class="pi pi-image"></i>
+                            </button>
+                        }
+                        <button type="button" class="chip-btn" (click)="removeValue(option, value.uid)" [attr.aria-label]="'Remove ' + value.value">
+                            <i class="pi pi-times"></i>
+                        </button>
+                    </div>
+                    }
+                    <input
+                        pInputText
+                        class="add-values"
+                        [(ngModel)]="newValueText[option.uid]"
+                        (keydown.enter)="$event.preventDefault(); addValues(option)"
+                        (blur)="addValues(option)"
+                        placeholder="Other values: XL-Tall, … ↵"
+                        [attr.aria-label]="'Add values to ' + (option.name || 'the option')"
+                    />
+                </div>
+                <div class="palette-foot">
+                    @if (isCommon(tpl)) {
+                        <span>{{ chosenCount(option, tpl) }} of {{ tpl.values.length }} common colours chosen · type others below</span>
+                    } @else {
+                        <span>{{ chosenCount(option, tpl) }} of {{ tpl.values.length }} chosen from the {{ templateSource || "category" }} template</span>
+                    }
+                    @if (chosenCount(option, tpl) < tpl.values.length) {
+                        <button type="button" class="link-btn" (click)="selectAll(option)">Select all</button>
+                    }
+                    @if (chosenCount(option, tpl) > 0) {
+                        <button type="button" class="link-btn" (click)="selectNone(option)">None</button>
+                    }
+                </div>
+                @if (!isCommon(tpl) && notInTemplate(option).length > 0) {
+                    <small class="off-template-hint">
+                        <i class="pi pi-info-circle"></i>
+                        Not in the {{ templateSource || "category" }} template: {{ offTemplateText(option) }}. Filters only group
+                        {{ notInTemplate(option).length === 1 ? "it" : "them" }} with products that use the same value.
+                    </small>
+                }
+            } @else {
+                <div class="value-chips">
+                    @for (value of option.values; track value.uid) {
+                    <div class="value-chip">
+                        @if (option.displayType === "swatch") {
+                            <input
+                                type="color"
+                                class="swatch-input"
+                                [ngModel]="value.swatchHex ?? '#9e9e9e'"
+                                (ngModelChange)="value.swatchHex = $event; touch()"
+                                [attr.aria-label]="value.value + ' colour'"
+                            />
+                        }
+                        <input
+                            class="value-input"
+                            [(ngModel)]="value.value"
+                            (ngModelChange)="touch()"
+                            [style.width.ch]="Math.max(3, value.value.length + 1)"
+                            [attr.aria-label]="(option.name || 'Option') + ' value'"
+                            maxlength="50"
+                        />
+                        @if (allowImages && (option.displayType === "swatch" || value.imageUrl)) {
+                            <button
+                                type="button"
+                                class="chip-btn"
+                                [class.has-image]="!!value.imageUrl"
+                                (click)="valueImageOpen[value.uid] = !valueImageOpen[value.uid]"
+                                [pTooltip]="value.imageUrl ? 'Image set' : 'Image for ' + value.value + ' (e.g. the photo of this colour)'"
+                                [attr.aria-label]="'Image for ' + value.value"
+                            >
+                                <i class="pi pi-image"></i>
+                            </button>
+                        }
+                        <button type="button" class="chip-btn" (click)="removeValue(option, value.uid)" [attr.aria-label]="'Remove ' + value.value">
+                            <i class="pi pi-times"></i>
+                        </button>
+                    </div>
+                    }
+                    <input
+                        pInputText
+                        class="add-values"
+                        [(ngModel)]="newValueText[option.uid]"
+                        (keydown.enter)="$event.preventDefault(); addValues(option)"
+                        (blur)="addValues(option)"
+                        placeholder="Add values: S, M, L ↵"
+                        [attr.aria-label]="'Add values to ' + (option.name || 'the option')"
+                    />
+                </div>
+            }
+
+            @if (allowImages) {
+                @for (value of option.values; track value.uid) {
+                    @if (valueImageOpen[value.uid]) {
+                        <div class="value-image-row">
+                            <label>Image for {{ value.value }}</label>
+                            <input
+                                pInputText
+                                [ngModel]="value.imageUrl ?? ''"
+                                (ngModelChange)="value.imageUrl = $event || null; touch()"
+                                placeholder="https://… (shown when the customer picks {{ value.value }})"
+                            />
+                        </div>
+                    }
+                }
+            }
+        </div>
+    }
+
+    <p-button
+        label="Add option"
+        icon="pi pi-plus"
+        severity="secondary"
+        [outlined]="true"
+        size="small"
+        [disabled]="editor.options.length >= LIMITS.maxOptions"
+        (onClick)="addOption()"
+    />
+    @if (editor.options.length >= LIMITS.maxOptions) {
+        <small class="hint">At most {{ LIMITS.maxOptions }} options.</small>
+    }
+</div>

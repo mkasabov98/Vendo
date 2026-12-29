@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseOptionSelection } from "../services/catalog/filters";
 
 // Query checks for the list and report endpoints (plan B5).
 //
@@ -40,7 +41,11 @@ const clamped = <T extends z.ZodRawShape>(shape: T) =>
         if (!fitsInSql(page * size)) ctx.addIssue({ code: "custom", path: ["pageNumber"], message: "is out of range" });
     });
 
-export const productsQuery = paged(10, { searchString: single, categories: idList }); // GET /app/products
+// Option filters (PART2 Phase 2): JSON { "Size": ["M"] }, at most 3 options / 30 values
+const optionSelection = single.refine((value) => parseOptionSelection(value) !== null, 'must be JSON like {"Size":["M","L"]} (at most 3 options, 30 values each)');
+
+export const productsQuery = paged(10, { searchString: single, categories: idList, options: optionSelection }); // GET /app/products
+export const filtersQuery = z.object({ searchString: single, categories: idList, options: optionSelection }); // GET /app/products/filters
 // GET /app/products/variants (guest cart). Same limit as the guest cart merge (500 lines).
 export const variantsQuery = z.object({
     ids: idList.refine((value) => numbers(value).length <= 500, "must be at most 500 ids"),

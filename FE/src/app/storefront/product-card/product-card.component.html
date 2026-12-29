@@ -1,78 +1,77 @@
-<div class="product-card" (click)="openProduct($event)">
-
-    <!-- Image -->
-    <div class="card-image-wrapper">
-        <img
-            [src]="product.imageUrl"
-            [alt]="product.name"
-            class="card-img"
-            (error)="onImageError($event)"
-        />
-
-        @if (product.stock === 0) {
-            <span class="stock-badge out-of-stock">Out of stock</span>
-        } @else if (product.stock < 10) {
-            <span class="stock-badge low-stock">Only {{ product.stock }} left</span>
+<!-- The card is an article; its name link is stretched over the whole card (CSS), so the card opens the product
+     like any link (keyboard, middle-click, "open in new tab") while the action button stays its own control. -->
+<article class="product-card" [class.sold-out]="product.stock === 0">
+    <div class="card-image">
+        <img [src]="product.imageUrl" [alt]="" class="card-img" loading="lazy" (error)="onImageError($event)" />
+        @if (badge) {
+            <span class="stock-badge" [class.danger]="product.stock === 0">{{ badge }}</span>
         }
-
-        <div class="hover-overlay"></div>
     </div>
 
-    <!-- Body -->
     <div class="card-body">
-        <p class="product-name">{{ product.name }}</p>
+        <h3 class="product-name">
+            <a class="card-link" [routerLink]="['/vendo/product', product.id]" [queryParams]="linkParams">{{ product.name }}</a>
+        </h3>
 
-        <div class="review-row">
-            <div class="stars">
-                @for (star of productStars; track star) {
-                    @if (star.startsWith('filledStar')) {
-                        <i class="pi pi-star-fill star-filled"></i>
-                    } @else {
-                        <i class="pi pi-star star-empty"></i>
+        <!-- What it comes in (products with options), else nothing: the row keeps its height so cards align -->
+        <div class="variant-row">
+            @if (swatches.length > 0) {
+                <span class="swatches" [attr.aria-label]="'Colours: ' + swatchNames">
+                    @for (s of shownSwatches; track s.value) {
+                        <span class="swatch" [style.background]="s.swatchHex ?? '#d4d4d8'" [title]="s.value"></span>
                     }
-                }
-            </div>
-            @if (product.reviewsCount > 0) {
-                <span class="review-count">{{ product.reviewsCount }}</span>
+                    @if (moreSwatches > 0) {
+                        <span class="more">+{{ moreSwatches }}</span>
+                    }
+                </span>
+            }
+            @if (sizes > 0) {
+                <span class="sizes">{{ sizes }} size{{ sizes === 1 ? "" : "s" }}</span>
+            }
+        </div>
+
+        <div class="rating" [attr.aria-label]="ratingLabel">
+            @if (product.reviewsCount > 0 && product.starReview) {
+                <i class="pi pi-star-fill"></i>
+                <span class="rating-value">{{ +product.starReview | number: "1.1-1" }}</span>
+                <span class="rating-count">({{ product.reviewsCount }})</span>
             } @else {
-                <span class="no-reviews">No reviews</span>
+                <span class="no-reviews">No reviews yet</span>
             }
         </div>
 
         <div class="card-footer">
             <span class="price">
-                @if (isPriceRange) { <span class="price-from">From</span> }
-                ${{ product.finalPrice | number: '1.2-2' }}
+                @if (isPriceRange) {
+                    <span class="price-from">From</span>
+                }
+                ${{ product.finalPrice | number: "1.2-2" }}
             </span>
             @if (product.hasOptions) {
-                <!-- The customer picks size/colour on the product page -->
+                <!-- The customer picks size / colour on the product page -->
                 <p-button
+                    [label]="product.stock === 0 ? 'Sold out' : 'Options'"
                     icon="pi pi-sliders-h"
-                    ariaLabel="Choose options"
-                    pTooltip="Choose options"
-                    tooltipPosition="top"
+                    [ariaLabel]="'Choose options of ' + product.name"
                     [disabled]="loggedUser.role === UserRoles.Admin || product.stock === 0"
                     (onClick)="chooseOptions($event)"
                     [rounded]="true"
                     size="small"
                     severity="secondary"
-                    [outlined]="true"
-                    styleClass="add-btn"
+                    styleClass="card-action"
                 />
             } @else {
                 <p-button
+                    [label]="product.stock === 0 ? 'Sold out' : 'Add'"
                     icon="pi pi-cart-plus"
-                    ariaLabel="Add to cart"
+                    [ariaLabel]="'Add ' + product.name + ' to the cart'"
                     [disabled]="loggedUser.role === UserRoles.Admin || product.stock === 0 || product.isActive === false || !product.defaultVariantId"
                     (onClick)="addToCart($event)"
                     [rounded]="true"
                     size="small"
-                    severity="secondary"
-                    [outlined]="true"
-                    styleClass="add-btn"
+                    styleClass="card-action primary"
                 />
             }
         </div>
     </div>
-
-</div>
+</article>

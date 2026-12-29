@@ -70,6 +70,14 @@ export function nameKey(text: string): string {
     return normaliseName(text).toLocaleLowerCase("en");
 }
 
+// Option names: like nameKey, with British / American spellings as one name ("Colour" = "Color"), so a
+// product's "Colour" matches the category's "Color" template and is stored as "Color".
+const OPTION_ALIASES: Record<string, string> = { colour: "color", colours: "color", colors: "color" };
+export function optionKey(name: string): string {
+    const key = nameKey(name);
+    return OPTION_ALIASES[key] ?? key;
+}
+
 export function sameName(a: string, b: string): boolean {
     return nameKey(a) === nameKey(b);
 }

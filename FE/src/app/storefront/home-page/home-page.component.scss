@@ -120,13 +120,14 @@
 // ── Skeleton cards ─────────────────────────────────────────────
 
 .skeleton-card {
-    border-radius: 12px;
-    overflow: hidden;
-    border: 1px solid var(--p-surface-200);
-    background: var(--p-content-background);
+    :host ::ng-deep & .skeleton-img {
+        width: 100%;
+        height: auto !important;
+        aspect-ratio: 1 / 1;
+    }
 
     .skeleton-body {
-        padding: 14px 15px 15px;
+        padding: 12px 2px 2px;
         display: flex;
         flex-direction: column;
         gap: 9px;

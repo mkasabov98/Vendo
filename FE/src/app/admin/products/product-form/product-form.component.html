@@ -106,16 +106,33 @@
         <div class="form-field toggle-field">
             <label>
                 This product has options
-                <small class="lock-reason">· size, colour, …</small>
+                @if (!hasOptions && categoryTemplates.length > 0) {
+                    <small class="lock-reason">· {{ templateCategoryName }} suggests {{ templateNames }}</small>
+                } @else {
+                    <small class="lock-reason">· size, colour, …</small>
+                }
             </label>
             <p-toggleswitch [ngModel]="hasOptions" [ngModelOptions]="{ standalone: true }" (ngModelChange)="setHasOptions($event)" ariaLabel="This product has options" />
         </div>
 
         @if (hasOptions) {
+            @if (missingTemplateOptions.length > 0) {
+                <div class="template-banner">
+                    <i class="pi pi-clone"></i>
+                    <span>
+                        The {{ templateCategoryName }} template also has
+                        <strong>{{ missingTemplateOptions.join(" and ") }}</strong>.
+                    </span>
+                    <p-button [label]="'Add ' + missingTemplateOptions.join(' and ')" icon="pi pi-plus" size="small" severity="secondary" [outlined]="true" (onClick)="loadFromCategory()" />
+                </div>
+            }
             <app-variant-editor
                 [editor]="editor"
                 [defaults]="defaults"
                 [productName]="form.get('name')?.value ?? ''"
+                [templates]="categoryTemplates"
+                [templateSource]="templateCategoryName"
+                [focusVariantId]="focusVariantId"
                 (changed)="onCatalogChanged()"
             />
             @if (structureChanged) {
@@ -148,6 +165,33 @@
                     }
                 </div>
             </div>
+        }
+
+        <!-- Size guide: for products with a Size option (the storefront link is next to it) -->
+        @if (hasSizeOption || ownGuide) {
+            <div class="form-field toggle-field">
+                <label>
+                    Own size guide
+                    @if (ownGuide) {
+                        <small class="lock-reason">· replaces the {{ templateCategoryName || "category" }} guide</small>
+                    } @else if (categoryGuide) {
+                        <small class="lock-reason">· uses the {{ templateCategoryName }} guide</small>
+                    } @else {
+                        <small class="lock-reason">· {{ templateCategoryName || "the category" }} has no size guide</small>
+                    }
+                </label>
+                <p-toggleswitch [ngModel]="!!ownGuide" [ngModelOptions]="{ standalone: true }" (ngModelChange)="setOwnGuide($event)" ariaLabel="Own size guide" />
+            </div>
+            @if (ownGuide) {
+                <app-size-guide-editor [guide]="ownGuide" (changed)="onGuideChanged()" />
+                @if (guideProblems.length > 0) {
+                    <ul class="catalog-problems">
+                        @for (problem of guideProblems; track problem) {
+                            <li><i class="pi pi-exclamation-circle"></i> {{ problem }}</li>
+                        }
+                    </ul>
+                }
+            }
         }
 
         <div class="form-field toggle-field">

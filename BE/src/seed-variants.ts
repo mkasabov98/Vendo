@@ -13,8 +13,12 @@ import { ProductOptionValue } from "./models/productOptionValue.model";
 import { ProductVariant } from "./models/productVariant.model";
 import { ProductVariantValue } from "./models/productVariantValue.model";
 import { recomputeProductAggregates } from "./services/catalog/aggregates";
-import { effectivePrice, variantOptionKey } from "./services/catalog/pricing";
+import { effectivePrice, nameKey, variantOptionKey } from "./services/catalog/pricing";
 import { loadVariantDetails, VariantDetails } from "./services/catalog/productView";
+import { ProductCategory } from "./models/category.model";
+import { CategoryOptionTemplate } from "./models/categoryOptionTemplate.model";
+import { CategoryOptionTemplateValue } from "./models/categoryOptionTemplateValue.model";
+import { sizeGuideSchema, SizeGuide } from "./validation/sizeGuide.schemas";
 
 const SWATCH: Record<string, string> = {
     Black: "#1f1f1f",
@@ -68,6 +72,25 @@ interface ProductSpec {
 
 const color = (...values: string[]): OptionSpec => ({ name: "Color", displayType: "swatch", values });
 const size = (values: string[], displayType: OptionDisplayType = "buttons"): OptionSpec => ({ name: "Size", displayType, values });
+
+// Category option templates (PRODUCT-VARIANTS-PLAN-PART2.md Phase 1), built from the same constants as the
+// products above so both spell every value the same way (checked at the end of seedCategoryTemplates).
+// Values outside a template are allowed: the clothing waist sizes (30–36), the flip-flop sizes ("36-37") and
+// the helmet sizes stay product-specific (the admin form marks them "not in template").
+const CLOTHING_COLOURS = [
+    "Black", "White", "Grey", "Heather Grey", "Charcoal", "Navy", "Cream", "Oatmeal", "Beige", "Sand", "Camel", "Khaki",
+    "Olive", "Sage", "Forest Green", "Light Blue", "Sky Blue", "Royal Blue", "Light Wash", "Dark Wash", "Yellow", "Pink",
+    "Red", "Burgundy",
+];
+const EU_SIZES_ALL = ["36", "37", ...EU_SIZES];
+
+const TEMPLATES: Record<string, OptionSpec[]> = {
+    Clothing: [color(...CLOTHING_COLOURS), size(LETTER_SIZES)],
+    Footwear: [size(EU_SIZES_ALL)],
+    Electronics: [color("Black", "White", "Silver", "Midnight Blue")],
+    "Bags & Backpacks": [color("Black", "Grey", "Navy")],
+    Sunglasses: [color("Black", "Gold / Green", "Silver / Blue")],
+};
 
 // Keyed by product name (seed.ts)
 const SPECS: Record<string, ProductSpec> = {
@@ -233,6 +256,108 @@ export async function seedVariants(products: Product[]): Promise<{ withOptions: 
 
     await recomputeProductAggregates(products.map((p) => p.id));
     return { withOptions, variants };
+}
+
+// Creates the category option templates, then checks that every seeded product option / value that matches
+// a template (case-insensitively) uses exactly the template's spelling, as a product saved by the admin would.
+export async function seedCategoryTemplates(): Promise<{ categories: number; templates: number }> {
+    let templates = 0;
+    for (const [categoryName, specs] of Object.entries(TEMPLATES)) {
+        const category = await ProductCategory.findOne({ where: { categoryName } });
+        if (!category) throw new Error(`seed-variants: no category named ${categoryName}`);
+        for (const [position, spec] of specs.entries()) {
+            const template = await CategoryOptionTemplate.create({ categoryId: category.id, name: spec.name, displayType: spec.displayType, position });
+            await CategoryOptionTemplateValue.bulkCreate(
+                spec.values.map((value, i) => ({ templateId: template.id, value, position: i, swatchHex: spec.displayType === "swatch" ? (SWATCH[value] ?? null) : null })),
+            );
+            templates++;
+        }
+    }
+
+    const options = await ProductOption.findAll({
+        include: [
+            { model: ProductOptionValue, as: "values" },
+            { model: Product, attributes: ["name", "productCategoryId"], include: [{ model: ProductCategory, as: "ProductCategory", attributes: ["categoryName"] }] },
+        ],
+    });
+    const mismatches: string[] = [];
+    for (const option of options) {
+        const product = (option as unknown as { Product: Product & { ProductCategory: ProductCategory } }).Product;
+        const spec = TEMPLATES[product.ProductCategory.categoryName]?.find((t) => nameKey(t.name) === nameKey(option.name));
+        if (!spec) continue;
+        if (option.name !== spec.name) mismatches.push(`${product.name}: option "${option.name}" (template "${spec.name}")`);
+        for (const v of option.values ?? []) {
+            const match = spec.values.find((tv) => nameKey(tv) === nameKey(v.value));
+            if (match !== undefined && match !== v.value) mismatches.push(`${product.name}: ${option.name} "${v.value}" (template "${match}")`);
+        }
+    }
+    if (mismatches.length) throw new Error(`seed-variants: spelled differently from the category template:\n  ${mismatches.join("\n  ")}`);
+    return { categories: Object.keys(TEMPLATES).length, templates };
+}
+
+// Size guides (PRODUCT-VARIANTS-PLAN-PART2.md Phase 3): Clothing (letter sizes) and Footwear (EU sizes of the
+// template), and the trousers' own guide for their waist sizes (30–36), which the Clothing guide does not cover.
+const SIZE_GUIDES: { categories: Record<string, SizeGuide>; products: Record<string, SizeGuide> } = {
+    categories: {
+        Clothing: {
+            unit: "cm",
+            columns: ["Size", "Chest", "Waist", "Hips", "Length"],
+            rows: [
+                ["XS", "82–87", "66–71", "84–89", "68"],
+                ["S", "88–94", "72–78", "90–95", "70"],
+                ["M", "95–101", "79–85", "96–101", "72"],
+                ["L", "102–108", "86–93", "102–107", "74"],
+                ["XL", "109–116", "94–102", "108–114", "76"],
+                ["XXL", "117–124", "103–111", "115–121", "78"],
+            ],
+            note: "Body measurements. Measure around the fullest part of the chest and hips and the narrowest part of the waist. Between two sizes? Take the larger one.",
+        },
+        Footwear: {
+            unit: null,
+            columns: ["EU", "UK", "US men", "US women", "Foot length (cm)"],
+            rows: [
+                ["36", "3.5", "4.5", "6", "22.9"],
+                ["37", "4", "5", "6.5", "23.5"],
+                ["38", "5", "6", "7.5", "24.1"],
+                ["39", "6", "7", "8.5", "24.8"],
+                ["40", "6.5", "7.5", "9", "25.4"],
+                ["41", "7.5", "8.5", "10", "26"],
+                ["42", "8", "9", "10.5", "26.7"],
+                ["43", "9", "10", "11.5", "27.3"],
+                ["44", "9.5", "10.5", "12", "27.9"],
+                ["45", "10.5", "11.5", "13", "28.6"],
+                ["46", "11", "12", "13.5", "29.2"],
+            ],
+            note: "Stand on a sheet of paper, mark your heel and longest toe and measure the distance. Use the size whose foot length is equal or slightly longer.",
+        },
+    },
+    products: {},
+};
+const TROUSERS_GUIDE: SizeGuide = {
+    unit: "cm",
+    columns: ["Waist size", "Waist", "Hips", "Inside leg"],
+    rows: [
+        ["30", "76", "94", "81"],
+        ["32", "81", "99", "81"],
+        ["34", "86", "104", "82"],
+        ["36", "91", "109", "82"],
+    ],
+    note: "The waist size is the waist in inches. Measure around your natural waistline, where you usually wear your trousers.",
+};
+SIZE_GUIDES.products["Slim-Fit Chinos"] = TROUSERS_GUIDE;
+SIZE_GUIDES.products["Relaxed Cargo Trousers"] = TROUSERS_GUIDE;
+
+// Writes the guides above (validated with the API's schema, so the seed cannot store what the admin could not)
+export async function seedSizeGuides(): Promise<{ categories: number; products: number }> {
+    for (const [categoryName, guide] of Object.entries(SIZE_GUIDES.categories)) {
+        const [updated] = await ProductCategory.update({ sizeGuide: sizeGuideSchema.parse(guide) }, { where: { categoryName } });
+        if (updated !== 1) throw new Error(`seed-variants: no category named ${categoryName}`);
+    }
+    for (const [name, guide] of Object.entries(SIZE_GUIDES.products)) {
+        const [updated] = await Product.update({ sizeGuide: sizeGuideSchema.parse(guide) }, { where: { name } });
+        if (updated !== 1) throw new Error(`seed-variants: no product named ${name}`);
+    }
+    return { categories: Object.keys(SIZE_GUIDES.categories).length, products: Object.keys(SIZE_GUIDES.products).length };
 }
 
 // ── Order and cart lines ─────────────────────────────────────────────────────────────────────────

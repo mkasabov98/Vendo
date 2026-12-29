@@ -1,0 +1,138 @@
+<div class="reviews-panel">
+    @if (loadingReviews) {
+        <div class="reviews-skeleton">
+            @for (i of [1, 2, 3]; track i) {
+                <p-skeleton height="96px" borderRadius="12px" />
+            }
+        </div>
+    } @else if (reviewsError) {
+        <app-load-error title="We couldn't load the reviews" [detail]="reviewsError" (retry)="retry()" />
+    } @else {
+
+        <!-- Rating overview card -->
+        @if (reviews.length > 0) {
+            <div class="rating-overview">
+                <div class="rating-score-col">
+                    <span class="score-big">{{ product.starReview | number: '1.1-1' }}</span>
+                    <p-rating [ngModel]="product.starReview ?? 0" [readonly]="true"  />
+                    <span class="score-sub">{{ product.reviewsCount }} review{{ product.reviewsCount !== 1 ? 's' : '' }}</span>
+                </div>
+                <p-divider layout="vertical" />
+                <div class="rating-bars-col">
+                    @for (bar of ratingBreakdown; track bar.stars) {
+                        <div class="bar-row">
+                            <span class="bar-label">{{ bar.stars }} <i class="pi pi-star-fill"></i></span>
+                            <p-progressbar [value]="bar.percentage" styleClass="rating-bar" [showValue]="false" />
+                            <span class="bar-count">{{ bar.count }}</span>
+                        </div>
+                    }
+                </div>
+            </div>
+            <p-divider />
+        }
+
+        <!-- Review list -->
+        @if (reviews.length === 0) {
+            <div class="empty-reviews">
+                <i class="pi pi-star"></i>
+                <p>No reviews yet</p>
+                <span>Be the first to review this product!</span>
+            </div>
+        } @else {
+            <div class="review-list">
+                @for (review of reviews; track review.id) {
+                    <div class="review-item" [class.own-review]="review.isOwn">
+                        <div class="review-header">
+                            <p-avatar
+                                [label]="review.author.charAt(0).toUpperCase()"
+                                shape="circle"
+                                styleClass="review-avatar"
+                            />
+                            <div class="reviewer-info">
+                                <span class="reviewer-name">
+                                    {{ review.author }}
+                                    @if (review.isOwn) {
+                                        <span class="own-badge">You</span>
+                                    }
+                                </span>
+                                <span class="review-date">{{ review.createdAt | date: 'MMM d, y' }}</span>
+                            </div>
+                            <p-rating [ngModel]="review.starReview" [readonly]="true"  styleClass="review-stars" />
+                        </div>
+                        @if (review.review) {
+                            <p class="review-text">{{ review.review }}</p>
+                        }
+                        @if (review.isOwn && !editingReview) {
+                            <p-button
+                                label="Edit Review"
+                                icon="pi pi-pencil"
+                                size="small"
+                                severity="secondary"
+                                [text]="true"
+                                (onClick)="editingReview = true"
+                                styleClass="edit-review-btn"
+                            />
+                        }
+                    </div>
+                }
+            </div>
+        }
+
+        <!-- Write / Edit review form -->
+        @if (canReview && (!hasReviewed || editingReview)) {
+            <div class="review-form-section">
+                <p-divider />
+                <h3 class="form-title">{{ hasReviewed ? 'Edit Your Review' : 'Write a Review' }}</h3>
+                <form [formGroup]="reviewForm" (ngSubmit)="submitReview()" class="review-form">
+                    <div class="form-rating-row">
+                        <label class="form-label">Your Rating</label>
+                        <p-rating formControlName="starReview"  />
+                    </div>
+                    <p-floatlabel>
+                        <textarea
+                            id="reviewText"
+                            pTextarea
+                            formControlName="reviewText"
+                            rows="4"
+                            class="review-textarea"
+                        ></textarea>
+                        <label for="reviewText">Share your experience (optional)</label>
+                    </p-floatlabel>
+                    <div class="form-actions">
+                        @if (editingReview) {
+                            <p-button
+                                label="Cancel"
+                                severity="secondary"
+                                [outlined]="true"
+                                (onClick)="editingReview = false"
+                                type="button"
+                            />
+                        }
+                        <p-button
+                            type="submit"
+                            [label]="hasReviewed ? 'Update Review' : 'Submit Review'"
+                            icon="pi pi-check"
+                            [loading]="submittingReview"
+                            [disabled]="reviewForm.invalid"
+                        />
+                    </div>
+                </form>
+            </div>
+
+        <!-- Not eligible: purchased but not delivered, or not purchased -->
+        } @else if (canReview === false && loggedUser.id !== NO_USER.id) {
+            <div class="review-cta">
+                <i class="pi pi-info-circle"></i>
+                <span>Purchase and receive this product to leave a review.</span>
+            </div>
+
+        <!-- Not logged in -->
+        } @else if (canReview === null && loggedUser.id === NO_USER.id) {
+            <div class="review-cta">
+                <i class="pi pi-info-circle"></i>
+                <span>Log in and purchase this product to leave a review.</span>
+            </div>
+        }
+
+    }
+</div>

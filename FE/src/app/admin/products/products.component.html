@@ -202,12 +202,16 @@
             [scrollable]="true"
             scrollHeight="flex"
             styleClass="products-table"
+            dataKey="id"
+            [expandedRowKeys]="expandedRows"
+            (onRowExpand)="onRowExpand($event)"
         >
             <ng-template #header>
                 <tr>
                     <th style="width: 3rem">
                         <p-tableHeaderCheckbox />
                     </th>
+                    <th style="width: 2.5rem"></th>
                     <th style="width: 60px"></th>
                     <th style="width: 160px">Name</th>
                     <th style="width: 130px">Category</th>
@@ -221,10 +225,24 @@
                 </tr>
             </ng-template>
 
-            <ng-template #body let-product>
+            <ng-template #body let-product let-expanded="expanded">
                 <tr [class.inactive-row]="!product.isActive">
                     <td>
                         <p-tableCheckbox [value]="product" />
+                    </td>
+                    <td>
+                        @if (product.hasOptions) {
+                            <p-button
+                                type="button"
+                                [pRowToggler]="product"
+                                [icon]="expanded ? 'pi pi-chevron-down' : 'pi pi-chevron-right'"
+                                severity="secondary"
+                                [text]="true"
+                                [rounded]="true"
+                                size="small"
+                                [ariaLabel]="(expanded ? 'Hide' : 'Show') + ' the variants of ' + product.name"
+                            />
+                        }
                     </td>
                     <td>
                         <img [src]="product.imageUrl" [alt]="product.name" class="product-thumb" (error)="onImageError($event)" />
@@ -257,7 +275,12 @@
                         {{ product.finalPrice | currency }}
                     </td>
                     <td>
-                        <p-tag [value]="stockLabel(product.stock)" [severity]="stockSeverity(product.stock)" />
+                        <div class="stock-cell">
+                            <p-tag [value]="stockLabel(product.stock)" [severity]="stockSeverity(product.stock)" />
+                            @if (product.hasOptions && soldOut(product) > 0) {
+                                <span class="sold-out-note">{{ soldOut(product) }} sold out</span>
+                            }
+                        </div>
                     </td>
                     <td>
                         <p-tag [value]="product.isActive ? 'Active' : 'Inactive'" [severity]="product.isActive ? 'success' : 'secondary'" />
@@ -300,9 +323,66 @@
                 </tr>
             </ng-template>
 
+            <!-- The product's variants (loaded on expand) -->
+            <ng-template #expandedrow let-product>
+                <tr class="variants-row">
+                    <td colspan="12">
+                        @if (variantsOf[product.id] === "loading") {
+                            <div class="variants-state"><i class="pi pi-spin pi-spinner"></i> Loading variants…</div>
+                        } @else if (variantsOf[product.id] === "error") {
+                            <div class="variants-state">Could not load the variants.</div>
+                        } @else {
+                            <table class="variants-table">
+                                <thead>
+                                    <tr>
+                                        <th>Variant</th>
+                                        <th>SKU</th>
+                                        <th class="numeric">Price</th>
+                                        <th>Stock</th>
+                                        <th>Status</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (v of variantList(product.id); track v.id) {
+                                        <tr
+                                            class="variant-subrow"
+                                            [class.inactive-row]="!v.isActive"
+                                            tabindex="0"
+                                            (click)="openEditVariant(product, v.id)"
+                                            (keydown.enter)="openEditVariant(product, v.id)"
+                                            [attr.aria-label]="'Edit ' + product.name + ', ' + (v.label ?? 'variant')"
+                                        >
+                                            <td class="variant-label">{{ v.label ?? "—" }}</td>
+                                            <td class="sku">{{ v.sku ?? "—" }}</td>
+                                            <td class="numeric">{{ v.price | currency }}</td>
+                                            <td><p-tag [value]="stockLabel(v.stock)" [severity]="stockSeverity(v.stock)" /></td>
+                                            <td><p-tag [value]="v.isActive ? 'Active' : 'Inactive'" [severity]="v.isActive ? 'success' : 'secondary'" /></td>
+                                            <td class="c-edit">
+                                                <p-button
+                                                    icon="pi pi-pencil"
+                                                    severity="secondary"
+                                                    [text]="true"
+                                                    [rounded]="true"
+                                                    size="small"
+                                                    [ariaLabel]="'Edit variant ' + (v.label ?? '')"
+                                                    pTooltip="Edit this variant"
+                                                    tooltipPosition="left"
+                                                    (onClick)="$event.stopPropagation(); openEditVariant(product, v.id)"
+                                                />
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </td>
+                </tr>
+            </ng-template>
+
             <ng-template #emptymessage>
                 <tr>
-                    <td colspan="11" class="empty-state">
+                    <td colspan="12" class="empty-state">
                         <i class="pi pi-box"></i>
                         <span>No products found</span>
                     </td>

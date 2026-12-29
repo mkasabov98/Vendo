@@ -19,18 +19,22 @@ A full-stack e-commerce application with a customer storefront and a separate ad
 
 **Storefront (customer-facing, mobile + desktop)**
 - Browse a product catalogue with category sidebar, search, and pagination
-- Product detail pages with reviews
+- **Product options and variants** (size, colour, …): each combination has its own stock, price and image
+- **Filters by option** above the grid (Size ▾, Color ▾): only what is in stock, with live counts
+- Product cards with colour dots / sizes, "From $X" prices and a clear Add / Options action
+- Product pages with size / colour pickers, a **size guide**, reviews and "More from <category>"
 - Cart with live quantity controls, discount codes, and an inactive-item checkout guard
 - Stripe checkout flow (delivery address → card stepper)
 - User profile: order history, saved delivery addresses, re-order, password/security
 - Responsive layout — adapts to phones, tablets, and desktop
 
 **Admin Dashboard**
-- KPI cards, order-status breakdown, and low-stock alerts
-- Product management: full CRUD, bulk operations, soft-delete
+- KPI cards, order-status breakdown, and low-stock alerts **per variant** ("T-shirt — Red / M: 2 left")
+- Product management: full CRUD, bulk operations, soft-delete; options, values and a variant grid per product
+  (per-variant stock, price, SKU, image; bulk actions; SKU generation); expandable variant rows in the list
 - Order management with status transitions and detail view
 - User management (customers + admins) with order drill-down
-- Category management
+- Category management, with **option templates** (e.g. Clothing: Color, Size) and **size guides** per category
 - Sales analytics with 10 charts, date presets, and grouping
 
 **Transactional Email**
@@ -54,7 +58,8 @@ What to do when an alert arrives: [`LOGGING.md`](LOGGING.md). The backend needs 
 - **Customer places an order** → pays via Stripe → receives an order-confirmation email, and the order appears in the admin Orders list as *Pending*.
 - **Admin updates the order status** (e.g. Pending → Shipped → Delivered, or Cancelled) → the customer automatically receives the matching email for that status.
 - **New customer registers** → instantly gets a welcome email containing a single-use 10%-off code (valid 30 days) they can apply at checkout.
-- **A product sells out** → the Stripe webhook decrements stock after payment and auto-deactivates the product when it hits 0, removing it from the storefront.
+- **A variant sells out** → the Stripe webhook takes the stock of the bought variants after payment; a sold-out size / colour is shown crossed out, and the product is deactivated only when all its variants are at 0.
+- **Admin creates a product in a category with templates** → its options (e.g. Color, Size) are pre-filled and the admin picks the values from the template palette; names typed differently ("colour", "m") are saved with the template's spelling ("Color", "M"), so the storefront filters group them.
 
 ## Live Demo
 
@@ -66,6 +71,9 @@ What to do when an alert arrives: [`LOGGING.md`](LOGGING.md). The backend needs 
 | Admin | `admin@shop.com` | `Admin1234!` |
 
 > 💡 For a detailed walkthrough of every feature, see **Section 2 — Full Feature Walkthrough** below.
+> The screenshots were taken before product variants (plans: [`PRODUCT-VARIANTS-PLAN-PART1.md`](PRODUCT-VARIANTS-PLAN-PART1.md),
+> [`PRODUCT-VARIANTS-PLAN-PART2.md`](PRODUCT-VARIANTS-PLAN-PART2.md)); the home page, product cards, product page, admin
+> product form, dashboard and categories look different now (see 2.15).
 
 ---
 
@@ -80,7 +88,7 @@ JWT-based auth with access + refresh tokens. Register, login, and logout flows. 
 
 
 ## 2.2 Home Page
-Product catalogue with a category filter sidebar, search, and pagination. On mobile the sidebar collapses into a drawer/toggle and the product grid reflows to a single column.
+Product catalogue with a category sidebar, search, and pagination. Once a category is chosen, a filter bar above the grid offers one button per option (`Size ▾`, `Color ▾`) and `Sort ▾`; each opens the in-stock values with counts (OR within an option, AND across options, on the same variant). Filters are kept when you open a product and come back. On mobile the categories are in a drawer and the filter panels open as sheets from the bottom.
 
 <img width="1915" height="908" alt="image" src="https://github.com/user-attachments/assets/4ec2ed19-1726-4727-bed0-05c3a40a0286" />
 <img width="350" height="700" alt="image" src="https://github.com/user-attachments/assets/e5993936-4d70-41b8-867e-c71bc9ecbb26" />
@@ -88,7 +96,7 @@ Product catalogue with a category filter sidebar, search, and pagination. On mob
 
 
 ## 2.3 Product Detail Page
-Single-product view with images, description, price, stock status, and customer reviews. Responsive layout stacks media and details vertically on small screens.
+Image and a compact details column: price ("From $X" until a variant is chosen), one stock line ("Only 2 left in Black / M"), pickers per option (buttons, colour swatches or a dropdown; sold-out values crossed out), a "Size guide" link next to the Size option, and Add to cart — which points at the option still to choose instead of being disabled. The choice is kept in the URL (`?variant=`). Below: description, reviews and "More from <category>". On phones a bottom bar keeps Add to cart at hand.
 
 <img width="1916" height="910" alt="image" src="https://github.com/user-attachments/assets/e8c7ec9f-a934-4412-87d8-37a705da48fc" />
 <img width="350" height="700" alt="image" src="https://github.com/user-attachments/assets/8ee84aa0-b12d-442a-a556-3194917960f1" />
@@ -118,13 +126,13 @@ Tabbed profile: order history with re-order, saved delivery addresses (add/edit)
 
 
 ## 2.7 Admin Dashboard
-Overview with KPI cards, an order-status breakdown, and low-stock alerts (stock > 0 and < 10).
+Overview with KPI cards, an order-status breakdown, and low-stock alerts per variant (stock > 0 and < 10, with label and SKU; "View all" opens the products list filtered to them; a row opens the product form on that variant).
 
 <img width="1917" height="907" alt="image" src="https://github.com/user-attachments/assets/b5f7a523-b0de-4541-adb9-7e643936cca5" />
 
 
 ## 2.8 Admin Products
-Products table with search, category/status/stock filters, sorting, and pagination. Full CRUD plus bulk stock/active updates in a single SQL statement. Soft-delete only (`isActive = false`). Product form drawer handles create / edit / copy with a dirty-state guard.
+Products table with search, category/status/stock filters (incl. "Has low-stock variants" / "Has sold-out variants"), sorting, and pagination; rows of products with options expand to their variants, and a variant row opens the form focused on it. Full CRUD plus bulk stock/active updates (bulk stock for products without options). Soft-delete only (`isActive = false`). The product form drawer handles create / edit / copy with a dirty-state guard, the options (template palette, colour swatches, images per colour), the variant grid, an optional own size guide, and a warning when stock changed meanwhile (orders came in).
 
 <img width="1919" height="906" alt="image" src="https://github.com/user-attachments/assets/da3bc908-24c0-4c99-b588-1ac6501e5cf9" />
 <img width="1919" height="907" alt="image" src="https://github.com/user-attachments/assets/144f0da1-f257-4e6b-ae0a-ccccf0440305" />
@@ -148,7 +156,7 @@ Manage customers and admins, with drill-down into each user's orders.
 
 
 ## 2.11 Admin Categories
-Create and manage product categories.
+Create and manage product categories. Per category: **Options** (the option templates new products start with) and a **Size guide** (a table: unit, columns, rows, note) that products of the category show unless they have their own.
 
 <img width="1918" height="909" alt="image" src="https://github.com/user-attachments/assets/498f086e-e148-40fd-bec4-d1e37fefd902" />
 <img width="1917" height="909" alt="image" src="https://github.com/user-attachments/assets/5ee598a0-283d-4430-aec7-abd2c46df0df" />
@@ -184,3 +192,16 @@ Transactional emails are sent via the Brevo HTTP API (requires a Brevo API key a
 - **Payments** → Stripe webhook pointed at the Railway backend
 - **Email** → Email → Brevo HTTP API
 
+**Deploying the variants version:** FE and BE must be deployed together.
+- From a database **before** product variants (Part 1): the schema changed (new NOT NULL columns) — reseed every
+  database: `npm run seed` (Railway: `SEED_CONFIRM=<DB_NAME> npm run seed`). A backend started on an old database fails.
+- From a database that already has Part 1 (variants): Part 2 only adds two tables and two nullable columns; booting once
+  with `DB_SYNC=true` adds them and keeps all data (checked). Option templates and size guides start empty (create them in
+  the admin, or reseed for the demo ones). Requests that need the new tables fail during the few seconds the sync runs.
+- After deploying, make one real Stripe test payment (card `4242 4242 4242 4242`).
+
+## 2.15 Product Options and Variants
+- **Model:** products → options (Size, Color, …) → values → **variants** (one per combination, own stock / price / SKU / image). A product without options has one hidden default variant, so cart, checkout and stock always work per variant. Order lines keep a snapshot (name, variant label, SKU, price and cost at purchase).
+- **Admin walkthrough:** Categories → *Options* to set the templates (e.g. Clothing: Color with swatches, Size XS–XXL) and *Size guide* for the table. Products → *New Product* → pick the category: its options appear with nothing chosen; click the colours / sizes the product has (values not in the template can be typed), fill stock / prices in the grid (bulk actions, *Generate SKUs*), untick combinations you do not sell. *Own size guide* replaces the category's for one product.
+- **Storefront:** filters by option, cards with colour dots and sizes, product page pickers with sold-out / unavailable states, size guide dialog.
+- **Demo data (seed):** 211 products, 29 with options (461 variants): clothing Color × Size, footwear EU sizes, a few colour-only products; templates for Clothing, Footwear, Electronics, Bags & Backpacks, Sunglasses; size guides for Clothing and Footwear (the trousers have their own waist-size guide).

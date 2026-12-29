@@ -1,0 +1,43 @@
+<p-dialog
+    [visible]="visible"
+    (visibleChange)="visibleChange.emit($event)"
+    [modal]="true"
+    [dismissableMask]="true"
+    [draggable]="false"
+    header="Size guide"
+    [style]="{ width: '640px', maxWidth: '94vw' }"
+    styleClass="size-guide-dialog"
+>
+    @if (guide) {
+        @if (guide.unit) {
+            <p class="size-guide-unit">Measurements in {{ guide.unit === "cm" ? "centimetres" : "inches" }}</p>
+        }
+        <div class="size-guide-scroll" tabindex="0" aria-label="Size table (scrolls sideways)">
+            <table class="size-guide-table">
+                <thead>
+                    <tr>
+                        @for (col of guide.columns; track $index) {
+                            <th scope="col">{{ col }}</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (row of guide.rows; track $index) {
+                        <tr [class.current]="isChosen(row)">
+                            @for (cell of row; track $index; let first = $first) {
+                                @if (first) {
+                                    <th scope="row">{{ cell }}</th>
+                                } @else {
+                                    <td>{{ cell }}</td>
+                                }
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (guide.note) {
+            <p class="size-guide-note">{{ guide.note }}</p>
+        }
+    }
+</p-dialog>

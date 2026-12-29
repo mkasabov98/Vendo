@@ -55,6 +55,11 @@ export const getAdminProduct = async (req: AuthRequest, res: Response, next: Nex
     }
 };
 
+// Active, not archived variants with stock 0 of the listed product
+const SOLD_OUT_VARIANTS = "SELECT COUNT(*) FROM ProductVariants sv WHERE sv.productId = `Product`.`id` AND sv.archivedAt IS NULL AND sv.isActive = 1 AND sv.stock = 0";
+
+const LOW_STOCK_VARIANTS = "SELECT 1 FROM ProductVariants lv WHERE lv.productId = `Product`.`id` AND lv.archivedAt IS NULL AND lv.isActive = 1 AND lv.stock > 0 AND lv.stock < 10";
+
 // GET "/app/admin/products"
 export const getAdminProducts = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
@@ -112,6 +117,16 @@ export const getAdminProducts = async (req: AuthRequest, res: Response, next: Ne
             whereClause.stock = { [Op.gt]: 0, [Op.lt]: 10 };
         } else if (stockFilter === "instock") {
             whereClause.stock = { [Op.gte]: 10 };
+        } else if (stockFilter === "lowvariants") {
+            // Products with an active variant with 0 < stock < 10 (the dashboard's low-stock list, all of it)
+            if (status !== "inactive") whereClause.isActive = true;
+            whereClause[Op.and] = [literal(`EXISTS (${LOW_STOCK_VARIANTS})`)];
+        } else if (stockFilter === "soldoutvariants") {
+            // Products with options where some active variant is sold out (PART2 Phase 4). Active ones unless the
+            // status filter asks for inactive ones: a product sold out completely is inactive ("Out of stock").
+            if (status !== "inactive") whereClause.isActive = true;
+            whereClause.hasOptions = true;
+            whereClause[Op.and] = [literal(`EXISTS (${SOLD_OUT_VARIANTS.replace("COUNT(*)", "1")})`)];
         }
 
         const { count, rows } = await Product.findAndCountAll({
@@ -127,6 +142,7 @@ export const getAdminProducts = async (req: AuthRequest, res: Response, next: Ne
                 "maxPrice",
                 "hasOptions",
                 [literal("(SELECT COUNT(*) FROM ProductVariants v WHERE v.productId = `Product`.`id` AND v.archivedAt IS NULL)"), "variantCount"],
+                [literal(`(${SOLD_OUT_VARIANTS})`), "soldOutVariantCount"],
                 "imageUrl",
                 "stock",
                 "starReview",
